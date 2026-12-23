@@ -9,7 +9,8 @@ export const SLOTS = ['C', 'LW', 'RW', 'LD', 'RD'];
 
 export const DIFFS = {
   rookie: { name: 'Rookie', spd: 0.84, think: 0.46, poke: 0.35, gk: -2.4, ugk: 2.4, shot: 2.0, check: 0.2 },
-  pro: { name: 'Pro', spd: 0.92, think: 0.31, poke: 0.62, gk: -0.9, ugk: 1.2, shot: 1.45, check: 0.5 },
+  semi: { name: 'Semi-Pro', spd: 0.88, think: 0.38, poke: 0.52, gk: -1.5, ugk: 1.8, shot: 1.7, check: 0.45 },
+  pro: { name: 'Pro', spd: 0.92, think: 0.33, poke: 0.62, gk: -0.8, ugk: 1.5, shot: 1.5, check: 0.58 },
   allstar: { name: 'All-Star', spd: 0.965, think: 0.22, poke: 0.88, gk: 0.1, ugk: 0.5, shot: 1.12, check: 0.8 },
   legend: { name: 'Legend', spd: 1.01, think: 0.14, poke: 1.15, gk: 0.9, ugk: 0, shot: 0.92, check: 1.1 },
 };
@@ -73,9 +74,11 @@ export class Match {
   spots(t) {  // which positions are on the ice right now
     const n = this.pen[t].length;
     if (this.ot) return n ? ['C', 'LD'] : ['C', 'RW', 'LD'];
+    if (this.g[t].out) return [...(n >= 2 ? ['C', 'LD', 'RD'] : n === 1 ? ['C', 'RW', 'LD', 'RD'] : SLOTS), 'X'];
     return n >= 2 ? ['C', 'LD', 'RD'] : n === 1 ? ['C', 'RW', 'LD', 'RD'] : SLOTS;
   }
   personnel(t, slot) {
+    if (slot === 'X') { const T = this.teams[t], o = T.lines[1 - this.line[t]] || T.lines[0]; return this.pen[t].some(q => q.id === o.F[0].id) ? o.F[1] : o.F[0]; }
     const T = this.teams[t], ln = T.lines[this.line[t]] || T.lines[0], i = SLOTS.indexOf(slot);
     let p = i < 3 ? ln.F[i] : ln.D[i - 3];
     // a penalized player sits: use the same position from the other line
@@ -94,13 +97,14 @@ export class Match {
     for (let t = 0; t < 2; t++) if (this.teams[t].lines.length > 1) {
       const e = this.energy[t]; const want = e[0] + 0.12 >= e[1] ? 0 : 1; this.line[t] = want;
     }
+    for (const t of [0, 1]) if (this.g[t].out && (this.score[t] >= this.score[1 - t] || this.period < 3)) { this.g[t].out = false; if (t === this.user) this.wantPull = false; }
     this.buildSkaters();
     for (const s of this.sk) {
       const d = dirOf(s.t), h = this.foSpot(s.slot, x, y, d);
       s.x = h[0]; s.y = h[1]; const o = { x: s.x, y: s.y }; rinkPush(o, 8); s.x = o.x; s.y = o.y;
       s.face = Math.atan2(y - s.y, x - s.x);
     }
-    for (const g of this.g) { g.x = -dirOf(g.t) * (R.GL - 13); g.y = clamp(y * 0.06, -6, 6); g.lagx = x; g.lagy = y; g.react = 0; g.save = 0; g.hold = 0; g.down = 0; g.beaten = 0; }
+    for (const g of this.g) if (g.out) g.hold = 0; else { g.x = -dirOf(g.t) * (R.GL - 13); g.y = clamp(y * 0.06, -6, 6); g.lagx = x; g.lagy = y; g.react = 0; g.save = 0; g.hold = 0; g.down = 0; g.beaten = 0; }
     this.car = null; this.recv = null; this.shot = null; this.last = [];
     Object.assign(this.puck, { x, y, z: 0, vx: 0, vy: 0, vz: 0 });
     this.fo = { x, y, drop: 1.0 + this.rng() * 0.9, press: null };
@@ -113,6 +117,7 @@ export class Match {
       case 'C': return [x - d * 11, y];
       case 'LW': return [x - d * 14, y - 40 * d];
       case 'RW': return [x - d * 14, y + 40 * d];
+      case 'X': return [x - d * 34, y + 14 * d];
       case 'LD': return [x - d * 62, y - 26 * d];
       default: return [x - d * 62, y + 26 * d];
     }
@@ -173,6 +178,7 @@ export class Match {
     if (this.car) this.poss[this.car.t] += DT;
     this.mom *= 1 - DT * 0.03;
     for (let t = 0; t < 2; t++) for (let l = 0; l < 2; l++) if (l !== this.line[t]) this.energy[t][l] = Math.min(1, this.energy[t][l] + DT * 0.035);
+    if (this.period >= 3 && !this.practice) this.pullCheck();
     this.control();
     this.assignRoles();
     this.tick = (this.tick || 0) + 1; const S = this.sk, N = S.length;
@@ -180,7 +186,7 @@ export class Match {
     this.collide();
     for (const g of this.g) this.moveGoalie(g);
     this.movePuck();
-    for (let t = 0; t < 2; t++) { const l = this.sk.filter(s => s.t === t); this.energy[t][this.line[t]] = l.reduce((a, s) => a + s.en, 0) / l.length; }
+    for (let t = 0; t < 2; t++) { const l = this.sk.filter(s => s.t === t); if (l.length) this.energy[t][this.line[t]] = l.reduce((a, s) => a + s.en, 0) / l.length; }
   }
   shotOnNetSoon() { const p = this.puck; return !this.car && Math.abs(p.vx) > 120 && Math.abs(p.x) > 60; }
 
@@ -219,8 +225,12 @@ export class Match {
     if (!this.ctl || !this.sk.includes(this.ctl)) this.autoSwitch(true);
     const c = this.ctl; if (!c) return;
     const inFlight = this.recv && this.recv.s === c && !this.car;
+    // a press just after the puck changes hands was meant for the previous button label
+    const has = this.car === c; if (has !== this.had) { this.had = has; this.flipT = this.time; this.flipOk = has && this.gotPass; }
+    const late = this.time - (this.flipT ?? -9) < 0.24 && !this.flipOk && !inFlight;
     if (this.car === c) {
       if (c.down > 0) return;
+      if (late && (this.hit('shoot') || this.hit('pass'))) return;
       if (this.hit('pass')) { c.winding = false; c.wind = 0; const m = this.passTarget(c, i); if (m) this.doPass(c, m); return; }
       if (this.hit('shoot')) { c.winding = true; c.wind = 0; }
       if (c.winding) { c.wind = Math.min(1, c.wind + DT / 0.62); if (!i.shoot) { this.doShot(c, this.userAim(c, i), c.wind); return; } }
@@ -229,13 +239,14 @@ export class Match {
       c.turbo = i.turbo && this.time - (this.tbDown ?? -9) > 0.12;
     } else {
       c.turbo = i.turbo;
-      if (inFlight) { if (this.hit('shoot')) this.recv.oneT = true; if (this.hit('pass')) this.recv.touch = true; }
+      if (late) { /* the press was meant for the old situation */ }
+      else if (inFlight) { if (this.hit('shoot')) this.recv.oneT = true; if (this.hit('pass')) this.recv.touch = true; }
       else {
         if (this.hit('shoot')) this.bodyCheck(c, i);
         if (this.hit('pass')) this.cycleSwitch();
       }
       const loose = !this.car && !this.recv;
-      if ((this.car && this.car.t !== U) || loose) this.autoSwitch(false);
+      if (((this.car && this.car.t !== U) || loose) && this.cfg.autoSw !== false && this.time - (this.swT ?? -9) > 0.6) { const q = this.car || this.puck; if (hyp(q.x - c.x, q.y - c.y) > 46 || c.down > 0) this.autoSwitch(false); }
     }
   }
   cycleSwitch() {
@@ -293,7 +304,7 @@ export class Match {
     const tt = dist / sp, hz = this.rng.range(0, 9) + charge * 3; p.vz = clamp((hz + 60 * tt * tt) / Math.max(0.08, tt), 0, 70);
     const held = s.hasT; s.face = a; s.swing = 0.3; this.release(s, 0.35); this.recv = null; this.touch(s);
     const slide = Math.abs(this.g[1 - s.t].vy);
-    this.shot = { s, t: s.t, live: !behind, sp, charge, oneT, x: p.x, y: p.y, dist, slide, solo: held > 1.8, onGoal: false };
+    this.shot = { s, t: s.t, live: !behind, sp, charge, oneT, x: p.x, y: p.y, dist, slide, solo: held > 1.5, onGoal: false };
     const g = this.g[1 - s.t];
     const R0 = this.gAttr(g, 0);
     g.react = clamp((0.215 - R0 * 0.0105) + (oneT ? 0.075 : 0) - charge * 0.045, 0.04, 0.4);
@@ -325,10 +336,10 @@ export class Match {
     const rel = hyp(s.vx - o.vx, s.vy - o.vy);
     const carrying = o === this.car, near = carrying || (this.recv && this.recv.s === o) || (this.lastCar === o && this.time - this.lastCarT < 0.5) || hyp(this.puck.x - o.x, this.puck.y - o.y) < 26;
     let p = 0.34 + (s.p.a[3] - o.p.a[3]) * 0.045 + clamp((rel - 90) / 240, -0.18, 0.34);
-    if (o.dekeT > 0) p -= 0.42;
+    if (o.dekeT > 0) p -= 0.42; else if (o.turbo && carrying) p += 0.14;      // head down at full speed
     if (this.user >= 0 && s.t !== this.user) p *= clamp(this.diff.check, 0.6, 1.15);
     const n = hyp(o.x - s.x, o.y - s.y) || 1, nx = (o.x - s.x) / n, ny = (o.y - s.y) / n;
-    if (this.rng() < p) {
+    if (this.rng() < p || o.dummy) {
       const f = 90 + s.p.a[3] * 9; o.vx = o.vx * 0.3 + nx * f; o.vy = o.vy * 0.3 + ny * f;
       o.down = 0.75 + this.rng() * 0.45; o.winding = false; o.wind = 0; s.vx *= 0.45; s.vy *= 0.45;
       this.hits[s.t]++; this.st(s.p).h++; this.addMom(s.t, 0.07);
@@ -349,13 +360,23 @@ export class Match {
     this.stop(-dirOf(s.t) * R.DOTX, (this.puck.y < 0 ? -1 : 1) * R.DOTY, 1.7);
   }
   endPenalty(t) {
-    this.pen[t].shift(); this.ev('penOver', { t });
+    this.pen[t].shift(); this.ev('penOver', { t }); this.addMissing(t);
+  }
+  addMissing(t) {
     // bring the missing man back on from the bench side
     const want = this.spots(t), have = this.sk.filter(s => s.t === t).map(s => s.slot);
     const miss = want.find(w => !have.includes(w)); if (!miss) return;
     const all = this.sk; this.buildSkaters(); const add = this.sk.find(s => s.t === t && s.slot === miss); this.sk = all;
     add.x = -dirOf(t) * 30; add.y = -R.W + 9; add.vy = 60; this.sk.push(add);
   }
+  // pull the goalie for an extra attacker when chasing the game late
+  canPull(t) { return this.state === 'play' && !this.ot && !this.practice && this.period >= 3 && this.score[t] < this.score[1 - t]; }
+  setPull(t, on) {
+    const g = this.g[t]; if (!!g.out === on) return; g.out = on; g.hold = 0;
+    if (on) { g.x = -dirOf(t) * 40; g.y = -R.W - 30; this.addMissing(t); } else { g.x = -dirOf(t) * (R.GL - 13); g.y = 0; const x = this.sk.find(s => s.t === t && s.slot === 'X'); if (x && x !== this.car) { this.sk = this.sk.filter(s => s !== x); if (this.ctl === x) this.autoSwitch(true); if (this.recv && this.recv.s === x) this.recv = null; } }
+    this.ev('pull', { t, on });
+  }
+  pullCheck() { for (const t of [0, 1]) { if (t === this.user) { if (this.wantPull && this.canPull(t)) this.setPull(t, true); } else if (!this.g[t].out && this.canPull(t) && this.clock < 20 && this.score[1 - t] - this.score[t] <= 2 && (this.car ? this.car.t === t : this.puck.x * dirOf(t) > 0)) this.setPull(t, true); } }
   addMom(t, v) { this.mom = clamp(this.mom + (t ? -v : v), -1, 1); }
 
   // ---------- skater movement ----------
@@ -395,7 +416,7 @@ export class Match {
         if (py < px) { s.y = sign(s.y) * (R.GM + r); s.vy = 0; } else { s.x = d * (x - x0 < x1 - x ? x0 : x1); s.vx = 0; }
       }
     }
-    for (const g of this.g) { const dx = s.x - g.x, dy = s.y - g.y, D = hyp(dx, dy) || 1, m = 12; if (D < m) { s.x = g.x + dx / D * m; s.y = g.y + dy / D * m; } }
+    for (const g of this.g) if (!g.out) { const dx = s.x - g.x, dy = s.y - g.y, D = hyp(dx, dy) || 1, m = 12; if (D < m) { s.x = g.x + dx / D * m; s.y = g.y + dy / D * m; } }
   }
   collide() {
     const S = this.sk;
@@ -410,7 +431,7 @@ export class Match {
       const d = hyp(o.x + Math.cos(o.face) * 6 - this.puck.x, o.y + Math.sin(o.face) * 6 - this.puck.y);
       if (d < 11) {
         let rate = 0.95 + (o.p.a[3] - 5) * 0.09 - (c.p.a[2] - 5) * 0.11;
-        if (c.dekeT > 0) rate *= 0.08; if (c.winding) rate *= 1.25; if (c.hasT < 0.3) rate *= 0.35;
+        if (c.dekeT > 0) rate *= 0.08; if (c.winding) rate *= 1.25; if (c.turbo) rate *= 1.4; if (c.hasT < 0.3) rate *= 0.35;
         if (this.user >= 0) rate *= o.t === this.user ? (o === this.ctl ? 1.35 : 0.8) : this.diff.poke;
         const idle = clamp(1 - hyp(c.vx, c.vy) / 60, 0, 1); rate *= 1 + idle * 1.3 + clamp((c.hasT - 2.5) * 0.35, 0, 1.6);
         o.poke = 0.15;
@@ -424,6 +445,7 @@ export class Match {
 
   // ---------- goalie ----------
   moveGoalie(g) {
+    if (g.out) { g.vy = 0; return; }
     const d = -dirOf(g.t), p = this.puck, REF = this.gAttr(g, 0), POS = this.gAttr(g, 1);  // d = which end he is at
     const k = 1 - Math.exp(-DT / clamp(0.15 - POS * 0.0085, 0.04, 0.2));
     g.lagx += (p.x - g.lagx) * k; g.lagy += (p.y - g.lagy) * k;
@@ -498,7 +520,7 @@ export class Match {
       // tucking it in: the puck itself has to cross the line past the goalie
       const gk = this.g[1 - c.t], gx = Math.abs(p.x - gk.x), gy = Math.abs(p.y - gk.y);
       // trying to carry it through the goalie: he gets a pad or a stick on it
-      if (gx < 8 && gy < 11.5 && gk.tryT !== c.hasId) { gk.tryT = c.hasId; const REF = this.gAttr(gk, 0), pr = 0.80 + REF * 0.012 - (c.dekeT > 0 ? 0.30 : 0) - (c.p.a[2] - 5) * 0.02 - gy * 0.012;
+      if (!gk.out && gx < 8 && gy < 11.5 && gk.tryT !== c.hasId) { gk.tryT = c.hasId; const REF = this.gAttr(gk, 0), pr = 0.84 + REF * 0.013 - (c.dekeT > 0 ? 0.30 : 0) - (c.p.a[2] - 5) * 0.02 - gy * 0.012;
         if (this.rng() < pr) { this.shot = { s: c, t: c.t, live: true, sp: 250, charge: 0, x: c.x, y: c.y, dist: 12, slide: 0 }; this.release(c, 0.45); this.touch(c); c.slow = 0.35; this.saved(gk, p.y - gk.y || 1, 0); return; } }
       if (p.x * d > R.GL + 1 && Math.abs(p.y) < R.GM - 1 && c.x * d < R.GL + 2) { this.shot = { s: c, t: c.t, live: true, sp: 0, charge: 0, x: c.x, y: c.y, dist: 10, onGoal: false, tuck: true }; this.touch(c); return this.goal(c.t); }
       this.lineCheck(c.t); return;
@@ -538,17 +560,17 @@ export class Match {
   goalieBlock() {
     const p = this.puck, sh = this.shot;
     for (const g of this.g) {
-      if (g.beaten && sh && sh.live) continue;
+      if (g.out || (g.beaten && sh && sh.live)) continue;
       const REF = this.gAttr(g, 0), POS = this.gAttr(g, 1), d = -dirOf(g.t);
       if (hyp(p.vx, p.vy) < 60 || p.vx * d < 0) continue;
-      const reach = 8.3 + REF * 0.26;
+      const reach = 8.3 + REF * 0.26 + (sh && sh.solo ? 1.7 : 0);      // square to a long solo rush
       const dx = Math.abs(p.x - g.x), dy = p.y - g.y;
       if (dx < 5 && Math.abs(dy) < reach) {
         if (!sh || !sh.live || sh.t === g.t) { if (this.recv && this.recv.s.t !== g.t && this.rng() < 0.5) continue; p.vx *= -0.3; p.vy = dy * 6; this.recv = null; continue; }
         // in reach: holes open up when he is moving, when it is hard, and when it is up high
         const edge = Math.abs(dy) / reach, zone = clamp((sh.sp - 300) / 200, 0, 1);
-        let q = 0.90 + (POS - 5) * 0.006 - edge * 0.17 - zone * 0.09 - clamp((sh.slide - 20) / 90, 0, 1) * 0.12 - (sh.oneT ? 0.07 : 0) - (sh.dist < 45 ? 0.05 : 0);
-        if (sh.dist > 130) q += 0.05; if (sh.solo) q += 0.045;            // he has read a long solo rush
+        let q = 0.90 + (POS - 5) * 0.006 - edge * 0.17 - zone * 0.09 - clamp((sh.slide - 20) / 90, 0, 1) * 0.15 - (sh.oneT ? 0.11 : 0) - (sh.dist < 45 ? 0.05 : 0);
+        if (sh.dist > 130) q += 0.05; if (sh.solo) q += 0.085;            // he has read a long solo rush
         if (this.rng() > q) { g.beaten = 1; g.save = 0.5; g.saveDir = sign(dy); continue; }
         this.saved(g, dy, zone); return true;
       }
@@ -599,7 +621,7 @@ export class Match {
     return false;
   }
   take(s) {
-    const was = this.lastTouch; this.car = s; this.recv = null; this.shot = null; s.hasT = 0; s.hasId = this.holdN = (this.holdN || 0) + 1; this.puck.vz = 0; this.puck.z = 0; this.touch(s); s.think = this.think0(s); s.dekeT = 0;
+    const was = this.lastTouch; this.gotPass = !!(this.recv && this.recv.s === s); this.car = s; this.recv = null; this.shot = null; s.hasT = 0; s.hasId = this.holdN = (this.holdN || 0) + 1; this.puck.vz = 0; this.puck.z = 0; this.touch(s); s.think = this.think0(s); s.dekeT = 0;
     if (s.t === this.user) { if (this.ctl !== s) this.swT = this.time; this.ctl = s; s.winding = false; }
     if (this.inp.shoot && s === this.ctl && this.user >= 0) { /* button held from a check: wait for a fresh press */ }
     this.ev('take', { s, turnover: was !== s.t });
@@ -626,18 +648,18 @@ export class Match {
     if (this.practice) { this.score[t]++; this.state = 'goal'; this.t = 0; this.ev('goal', { t, s: sh?.s }); return; }
     const own = !sh; const chain = this.last.filter(s => s.t === t); const s = sh ? sh.s : chain[0] || this.sk.find(q => q.t === t);
     const as = chain.filter(q => q !== s).slice(0, 2);
-    this.score[t]++; this.shots[t]++; const g = this.g[1 - t]; this.st(g.p).sa++; this.st(g.p).ga++;
-    this.st(s.p).g++; this.st(s.p).s++; for (const a of as) this.st(a.p).a++;
+    this.score[t]++; this.shots[t]++; const g = this.g[1 - t]; if (!g.out) { this.st(g.p).sa++; this.st(g.p).ga++; }
+    const en = !!g.out; this.st(s.p).g++; this.st(s.p).s++; for (const a of as) this.st(a.p).a++;
     if (sh) this.shotsLog.push({ t, dist: sh.dist, oneT: sh.oneT, r: 'goal', tuck: sh.tuck, x: sh.x, y: sh.y });
     const pp = this.pen[1 - t].length > this.pen[t].length, sh_ = this.pen[t].length > this.pen[1 - t].length;
     if (pp) { this.pp[t][0]++; this.pen[1 - t].shift(); }
-    const e = { t, s: s.p, as: as.map(a => a.p), per: this.period, clock: this.clock, pp, sh: sh_, own, oneT: !!(sh && sh.oneT), tuck: !!(sh && sh.tuck), scorer: s, x: sh ? sh.x : 0, y: sh ? sh.y : 0, dist: sh ? sh.dist : 0 };
+    const e = { t, s: s.p, as: as.map(a => a.p), per: this.period, clock: this.clock, pp, sh: sh_, own, en, oneT: !!(sh && sh.oneT), tuck: !!(sh && sh.tuck), scorer: s, x: sh ? sh.x : 0, y: sh ? sh.y : 0, dist: sh ? sh.dist : 0 };
     this.log.push(e); this.addMom(t, 0.3); this.car = null; this.recv = null;
     this.state = 'goal'; this.t = 0; this.ev('goal', e);
   }
   afterGoal() {
     if (this.practice) return this.setPractice();
-    if (this.ot) return this.finish();
+    if (this.period > 3) return this.finish();            // overtime is sudden death, playoffs included
     if (this.clock <= 0) return this.endPeriod(); this.setFaceoff(0, 0);
   }
   endPeriod() {
@@ -647,16 +669,21 @@ export class Match {
     this.state = 'periodEnd'; this.t = 0; this.ev('horn');
   }
   nextPeriod() {
-    this.period++; this.ot = this.period > 3 && !this.cfg.playoff; this.clock = this.period > 3 ? (this.cfg.playoff ? this.periodLen : Math.min(45, this.periodLen)) : this.periodLen;
+    this.period++; for (const g of this.g) g.out = false; this.wantPull = false; if (this.period === 3) this.clutch(); this.ot = this.period > 3 && !this.cfg.playoff; this.clock = this.period > 3 ? (this.cfg.playoff ? this.periodLen : Math.min(45, this.periodLen)) : this.periodLen;
     if (this.period > 3) this.sudden = true;
     for (let t = 0; t < 2; t++) this.energy[t] = [1, 1];
     this.setFaceoff(0, 0);
   }
+  clutch() { for (const T of this.teams) { const all = new Set([...T.lines.flatMap(l => [...l.F, ...l.D]), T.G]); for (const p of all) if (p.clutch) p.a = p.a.map(v => Math.min(11, v + .7)); } }
+  // enough to carry on after the phone closes the app
+  save() { return { score: this.score, period: this.period, clock: this.clock, time: this.time, shots: this.shots, hits: this.hits, fow: this.fow, pp: this.pp, poss: this.poss, energy: this.energy, mom: this.mom, over: this.state === 'over', so: this.so ? 1 : 0, between: this.state === 'periodEnd' ? 1 : 0, pen: this.pen.map(l => l.map(q => ({ id: q.id, left: q.left, why: q.why }))), stats: [...this.stats], log: this.log.map(e => ({ t: e.t, s: { id: e.s.id, name: e.s.name }, as: e.as.map(p => ({ id: p.id, name: p.name })), per: e.per, clock: e.clock, pp: e.pp, sh: e.sh, en: e.en, oneT: e.oneT })), fight: this.fight }; }
+  restore(o) { for (const k of ['score', 'period', 'clock', 'time', 'shots', 'hits', 'fow', 'pp', 'poss', 'energy', 'mom', 'log', 'fight']) if (o[k] != null) this[k] = o[k]; this.stats = new Map(o.stats); const find = id => { for (const [t, T] of this.teams.entries()) for (const l of T.lines) for (const p of [...l.F, ...l.D]) if (p.id === id) return p; return null; };
+    this.pen = o.pen.map(l => l.map(q => ({ ...q, p: find(q.id) })).filter(q => q.p)); if (this.period >= 3) this.clutch(); this.ot = this.period > 3 && !this.cfg.playoff; if (o.so) { this.period = Math.max(4, this.period); return this.startShootout(); } if (o.between) { this.clock = 0; this.endPeriod(); return; } this.setFaceoff(0, 0); }
   finish() { this.state = 'over'; this.t = 0; this.car = null; this.ev('over'); }
 
   // ---------- shootout ----------
   startShootout() {
-    this.so = { rnd: 0, side: 0, marks: [[], []], t: 0 }; this.pen = [[], []]; this.ot = false; this.ev('shootout'); this.soSetup();
+    for (const g of this.g) g.out = false; this.so = { rnd: 0, side: 0, marks: [[], []], t: 0 }; this.pen = [[], []]; this.ot = false; this.ev('shootout'); this.soSetup();
   }
   soSetup() {
     const so = this.so, t = so.side; const all = this.teams[t].lines.flatMap(l => l.F); const u = [...new Map(all.map(p => [p.id, p])).values()].sort((a, b) => b.a[1] + b.a[2] - a.a[1] - a.a[2]);
@@ -695,7 +722,7 @@ export class Match {
   }
 
   // ---------- practice ----------
-  setPractice() { this.practice = true; this.pen = [[], []]; const U = Math.max(0, this.user); this.clock = this.periodLen; this.setFaceoff(0, 0); this.state = 'play';
+  setPractice() { this.practice = true; this.energy = [[1, 1], [1, 1]]; this.pen = [[], []]; const U = Math.max(0, this.user); this.clock = this.periodLen; this.setFaceoff(0, 0); this.state = 'play';
     const dummy = this.drill === 'hit' ? this.sk.find(s => s.t !== U && s.slot === 'C') : null; this.sk = this.sk.filter(s => s.t === U || s === dummy);
     const c = this.ctl; if (dummy) { dummy.x = 70; dummy.y = 0; dummy.dummy = true; this.car = dummy; } else this.car = c; this.carryPuck(); this.last = []; this.ev('practice'); }
 
@@ -708,7 +735,7 @@ export class Match {
     const d = dirOf(t), dx = d * R.GL - x; if (dx * d < 6) return 0; const dist = hyp(dx, y), ang = Math.abs(Math.atan2(y, dx * d));
     return Math.exp(-Math.pow(dist / 105, 2)) * Math.pow(Math.max(0, Math.cos(ang)), 1.4);
   }
-  aiAim(s) { const g = this.g[1 - s.t]; const o = g.y + g.vy * 0.05; let y = o > 0 ? -1 : 1; if (this.rng() < 0.22) y *= -1; return { y: y * this.rng.range(7, 12.5) }; }
+  aiAim(s) { const g = this.g[1 - s.t]; if (g.out) return { y: this.rng.range(-5, 5) }; const o = g.y + g.vy * 0.05; let y = o > 0 ? -1 : 1; if (this.rng() < 0.22) y *= -1; return { y: y * this.rng.range(7, 12.5) }; }
   assignRoles() {
     // one chaser per team; the user's skater counts as the chaser when it is close enough
     const q = this.interceptPoint(0.3); this.chaser = [null, null]; this.second = [null, null];
@@ -740,7 +767,7 @@ export class Match {
         const c = this.car, gx = -d * R.GL, dd = hyp(c.x - s.x, c.y - s.y), k = clamp(dd / 150, 0, 0.55) * clamp(-c.vx * d / 80, 0, 1);
         tx = lerp(p.x + c.vx * 0.22, gx, k * 0.5); ty = lerp(p.y + c.vy * 0.22, 0, k * 0.5); if (dd < 24) { const e = hyp(p.x - s.x, p.y - s.y) || 1; tx = p.x + (p.x - s.x) / e * 16; ty = p.y + (p.y - s.y) / e * 16; } urgent = dd < 90 || (c.x - s.x) * d < 0;
         const ck = this.user >= 0 && s.t !== U ? this.diff.check : 1;
-        if (dd < 27 && s.chkCd <= 0 && this.rng() < (0.55 + s.p.a[3] * 0.09) * ck * DT * (0.6 + clamp((c.hasT - 2) * 0.3, 0, 1.2))) this.bodyCheck(s);
+        if (dd < 27 && s.chkCd <= 0 && this.rng() < (c.turbo ? 2.2 : 1) * (0.55 + s.p.a[3] * 0.09) * ck * DT * (0.6 + 0.35 * (this.cfg.sys ? this.cfg.sys[s.t] : 0) + clamp((c.hasT - 2) * 0.3, 0, 1.2))) this.bodyCheck(s);
       } else { const [ix, iy] = this.lead(s); tx = ix; ty = iy; urgent = true; }
     } else if (teamHas) [tx, ty] = this.attackSpot(s);
     else [tx, ty] = this.defendSpot(s);
@@ -791,9 +818,14 @@ export class Match {
       // pick up a man in the dangerous area
       const m = this.mark(s, x * d, y); if (m) { const gx = -d * R.GL, k = isD ? 0.2 : 0.16; return [lerp(m.x + m.vx * 0.15, gx, k), lerp(m.y + m.vy * 0.15, 0, k)]; }
     } else if (px < R.BLUE + 10) {
-      if (isD) { x = Math.min(px - 74, 20); y = side * 30 + p.y * 0.3; }
+      const sys = this.cfg.sys ? this.cfg.sys[s.t] : 0;
+      if (isD) { x = Math.min(px - 74 - sys * -14, 20); y = side * 30 + p.y * 0.3; }
       else if (s.slot === 'C') { x = px - 34; y = p.y * 0.5; } else { x = px - 26; y = side * 58; }
     } else {                                                  // forecheck
+      const sys = this.cfg.sys ? this.cfg.sys[s.t] : 0;
+      if (sys < 0) { if (isD) { x = 20; y = side * 32; } else if (s.slot === 'C') { x = 95; y = p.y * 0.35; } else { x = 62; y = side * 50; } return [x * d, y]; }
+      if (sys > 0 && !isD && s === this.second[s.t]) return [p.x, p.y * 0.9 + (p.y > 0 ? -14 : 14)];
+      if (sys > 0 && isD) { x = R.BLUE + 12; y = side * 46 + p.y * 0.2; return [x * d, clamp(y, -R.W + 12, R.W - 12)]; }
       if (isD) { x = R.BLUE - 24; y = side * 38 + p.y * 0.15; }
       else if (s.slot === 'C') { x = px - 52; y = p.y * 0.4; } else { x = Math.min(px - 40, 175); y = side * 52; }
     }
@@ -813,7 +845,7 @@ export class Match {
     const op = this.nearestOpp(s), od = op ? hyp(op.x - s.x, op.y - s.y) : 99;
     if (s.think <= 0) {
       s.think = D.think * (0.8 + this.rng() * 0.6);
-      const q = this.shotQ(s.x, s.y, s.t), ln = this.lane(this.puck.x, this.puck.y, d * R.GL, 0, s.t); let sv = q * (0.45 + 0.55 * ln) + (Math.abs(g.vy) > 45 ? 0.1 : 0) + s.p.a[1] * 0.008;
+      const px0 = s.x * d, q = this.shotQ(s.x, s.y, s.t), ln = this.lane(this.puck.x, this.puck.y, d * R.GL, 0, s.t); let sv = (g.out && ln > 0.5 && px0 > -20 ? 0.5 : 0) + q * (0.45 + 0.55 * ln) + (Math.abs(g.vy) > 45 ? 0.1 : 0) + s.p.a[1] * 0.008;
       const px = s.x * d; const pr = clamp(1 - od / 38, 0, 1);
       let best = null, bv = 0;
       for (const m of this.sk) if (m.t === s.t && m !== s && m.down <= 0) {
@@ -827,7 +859,7 @@ export class Match {
       const space = clamp(od / 60, 0, 1) * 0.16; const hold = Math.max(q * 0.72, 0.05) + space - pr * 0.16 - Math.min(0.12, Math.max(0, s.hasT - 1.4) * 0.05);
       sv += Math.min(0.22, Math.max(0, s.hasT - 1.2) * 0.05) * (px > 150 ? 1 : 0);
       const n = () => this.rng.range(-0.05, 0.05);
-      if (px > 120 && sv + n() > 0.29 && sv > bv - 0.02) { if (od > 34 && q < 0.55 && this.rng() < 0.55) { s.winding = true; s.wind = 0; s.windTo = this.rng.range(0.4, 0.95); } else this.doShot(s, this.aiAim(s), this.rng.range(0.05, 0.3)); return; }
+      if ((px > 120 || (g.out && px > -20)) && sv + n() > 0.29 && sv > bv - 0.02) { if (od > 34 && q < 0.55 && this.rng() < 0.55) { s.winding = true; s.wind = 0; s.windTo = this.rng.range(0.4, 0.95); } else this.doShot(s, this.aiAim(s), this.rng.range(0.05, 0.3)); return; }
       if (best && bv + n() > hold && (s.hasT > 0.25 || pr > 0.4)) { this.passBack = s; return this.doPass(s, best); }
       if (pr > 0.35 && s.dekeCd <= 0 && this.rng() < 0.10 + s.p.a[2] * 0.025) { const side = Math.sin(Math.atan2(op.y - s.y, op.x - s.x) - s.face) > 0 ? -1 : 1; const a = s.face + side; this.deke(s, { x: Math.cos(a), y: Math.sin(a) }); }
       // point shot when nothing else is there

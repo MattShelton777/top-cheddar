@@ -2,6 +2,8 @@
 import { makeRng, clamp } from './util.js';
 import { TEAMS, FIRST, LAST, TRAITS, COACH_TRAITS, DIALOGS, GOALS, ATTR } from './data.js';
 import { DIFFS } from './match.js';
+export const DLEVELS = ['rookie', 'semi', 'pro', 'allstar', 'legend'];
+export const short = p => p.name[0] + '. ' + p.name.slice(p.name.indexOf(' ') + 1);
 
 export const GAMES = 20, DEADLINE = 14, ROSTER = 14, FACMAX = 8;
 const W = { F: [.27, .33, .25, .15], D: [.24, .14, .24, .38], G: [.4, .34, .16, .1] };
@@ -15,7 +17,7 @@ const blank = () => ({ gp: 0, g: 0, a: 0, h: 0, sv: 0, sa: 0, ga: 0, so: 0 });
 export class League {
   constructor(s) { this.s = s; this.rng = makeRng((s.seed = (s.seed * 1103515245 + 12345) >>> 0) || 1); }
   static create({ team, diff = 'dynamic', seed = Date.now() }) {
-    const L = new League({ v: 1, seed: seed >>> 0 || 1, nid: 1, year: 1, week: 0, phase: 'season', user: team, diff, dyn: 0.5, teams: [], fans: 45, ched: 12, trust: 60, cap: 52, fac: { arena: 1, train: 1, rehab: 1 }, coaches: {}, market: [], fa: [], picks: [1, 1, 1], train: 1, news: [], hist: [], ach: {}, cups: 0, totals: { w: 0, l: 0, gf: 0 }, custom: {}, inbox: null, offers: null, hof: [] });
+    const L = new League({ v: 1, seed: seed >>> 0 || 1, nid: 1, year: 1, week: 0, phase: 'season', user: team, diff, dyn: 0.9, sys: 0, asks: null, teams: [], fans: 45, ched: 12, trust: 60, cap: 52, fac: { arena: 1, train: 1, rehab: 1 }, coaches: {}, market: [], fa: [], picks: [1, 1, 1], train: 1, news: [], hist: [], ach: {}, cups: 0, totals: { w: 0, l: 0, gf: 0 }, custom: {}, inbox: null, offers: null, hof: [] });
     const r = L.rng, s = L.s;
     for (let i = 0; i < 32; i++) { const lvl = i === team ? 4.6 : 4.4 + r() * 1.9; s.teams.push({ i, lvl, roster: L.newRoster(lvl), ...L.rec0() }); }
     s.coaches = { off: L.newCoach(1), def: L.newCoach(1), goal: L.newCoach(1) }; L.refreshMarket(); L.refreshFA(); L.startSeason(true); return L;
@@ -35,7 +37,8 @@ export class League {
   }
   ask(p) { const o = ovr(p); let v = .5 + .115 * Math.pow(o, 2.08); if (p.age > 32) v *= .82; if (p.age < 22) v *= .6; return Math.max(.6, Math.round(v * 10) / 10); }
   newRoster(l) { const r = this.rng, out = []; for (let i = 0; i < 6; i++) out.push(this.newPlayer('F', l + (i < 3 ? .55 : -.75))); for (let i = 0; i < 4; i++) out.push(this.newPlayer('D', l + (i < 2 ? .5 : -.7))); out.push(this.newPlayer('G', l + r.gauss() * .5)); return out; }
-  newCoach(st) { const r = this.rng; return { id: this.s.nid++, name: r.pick(FIRST) + ' ' + r.pick(LAST), st: st ?? r.pick([1, 2, 2, 3, 3, 4, 5]), tr: r.pick(Object.keys(COACH_TRAITS)), look: r.int(0, 9999), age: 55 }; }
+  newCoach(st) { const r = this.rng; return { id: this.s.nid++, name: r.pick(FIRST) + ' ' + r.pick(LAST), st: st ?? r.pick([1, 2, 2, 3, 3, 4, 5]), tr: r.pick(Object.keys(COACH_TRAITS)), look: r.int(0, 9999), age: 55, yrs: 2 }; }
+  upkeep() { const f = this.s.fac; return f.arena + f.train + f.rehab - 3; }
   coachCost(c) { return 3 + c.st * 4; }
   coachSum(tr) { return Object.values(this.s.coaches).reduce((a, c) => a + (c && c.tr === tr ? c.st : 0), 0); }
   refreshMarket() { this.s.market = [0, 1, 2].map(() => this.newCoach()); }
@@ -53,20 +56,20 @@ export class League {
   callup(pos, k) { return { id: -(pos.charCodeAt(0) * 10 + k), name: 'Call Up', pos, num: 60 + k, look: 7 + k * 5, a: [3, 3, 3, 3], pot: 3, age: 20, mor: 60, con: 100, inj: 0, tr: '', st: blank(), car: blank(), lv: 1, xp: 0, call: true, sal: 0, yrs: 1 }; }
   matchTeam(i, big) {
     const t = this.s.teams[i], d = this.depth(t), u = i === this.s.user, tac = u ? this.coachSum('tactician') * .1 : 0;
-    const f = p => ({ id: p.id, name: p.name, num: p.num, pos: p.pos, look: p.look, a: p.a.map(v => clamp(v * (.80 + .20 * p.con / 100) * (.93 + .1 * p.mor / 100) + tac + (big && p.tr === 'clutch' ? .7 : 0), .5, 11)) });
+    const f = p => ({ id: p.id, name: p.name, num: p.num, pos: p.pos, look: p.look, a: p.a.map(v => clamp(v * (.80 + .20 * p.con / 100) * (.93 + .1 * p.mor / 100) + tac + (big && p.tr === 'clutch' ? .7 : 0), .5, 11)), clutch: p.tr === 'clutch' });
     const F = d.F.map(f), D = d.D.map(f); return { lines: [{ F: [F[0], F[1], F[2]], D: [D[0], D[1]] }, { F: [F[3], F[4], F[5]], D: [D[2], D[3]] }], G: f(d.G) };
   }
   rating(t) { const d = this.depth(t), m = p => ovr(p) * (.85 + .15 * p.con / 100); return { off: d.F.reduce((a, p, i) => a + m(p) * (i < 3 ? .2 : .1), 0) + d.D.reduce((a, p) => a + m(p) * .025, 0), def: d.D.reduce((a, p, i) => a + m(p) * (i < 2 ? .15 : .09), 0) + m(d.G) * .42 + d.F.reduce((a, p) => a + m(p) * .0166, 0) }; }
   teamStars(t) { const r = this.rating(t); return { off: clamp(Math.round(r.off) / 2, .5, 5), def: clamp(Math.round(r.def) / 2, .5, 5), all: clamp(Math.round((r.off + r.def) / 2) / 2, .5, 5) }; }
   diffFor() {
-    if (this.s.diff !== 'dynamic') return this.s.diff; const L = [DIFFS.rookie, DIFFS.pro, DIFFS.allstar, DIFFS.legend], d = clamp(this.s.dyn, 0, 3), i = Math.min(2, Math.floor(d)), f = d - i, o = { name: 'Dynamic' };
+    if (this.s.diff !== 'dynamic') return this.s.diff; const L = DLEVELS.map(k => DIFFS[k]), d = clamp(this.s.dyn, 0, 4), i = Math.min(3, Math.floor(d)), f = d - i, o = { name: 'Dynamic' };
     for (const k in L[0]) if (k !== 'name') o[k] = L[i][k] + (L[i + 1][k] - L[i][k]) * f; return o;
   }
 
   // ---------- season ----------
   startSeason(first) {
     const s = this.s, r = this.rng; s.week = 0; s.phase = 'season'; s.bracket = null; s.log = []; s.offers = null; s.inbox = null; s.usedDlg = [];
-    for (const t of s.teams) { Object.assign(t, this.rec0()); for (const p of t.roster) { p.st = blank(); p.con = 100; p.inj = 0; } }
+    for (const t of s.teams) { Object.assign(t, this.rec0()); for (const p of t.roster) { p.st = blank(); delete p.ps; p.con = 100; p.inj = 0; } }
     s.sched = []; const count = {};
     for (let w = 0; w < GAMES; w++) {   // everyone plays once a week, mostly inside the conference
       let g; for (let tries = 0; tries < 40; tries++) { g = []; const cross = w % 4 === 3; const A = r.shuffle([...Array(16).keys()]), B = r.shuffle([...Array(16).keys()].map(x => x + 16)); if (cross) for (let i = 0; i < 16; i++) g.push(r() < .5 ? [A[i], B[i]] : [B[i], A[i]]); else for (const Q of [A, B]) for (let i = 0; i < 16; i += 2) g.push([Q[i], Q[i + 1]]); if (!g.some(([a, b]) => (count[Math.min(a, b) + '-' + Math.max(a, b)] || 0) >= 2)) break; }
@@ -98,7 +101,7 @@ export class League {
   apply(res, po) {     // record one result everywhere
     const s = this.s, H = s.teams[res.h], A = s.teams[res.a], hw = res.x > res.y;
     if (!po) { for (const [t, f, g, w] of [[H, res.x, res.y, hw], [A, res.y, res.x, !hw]]) { t.gf += f; t.ga += g; if (w) { t.w++; t.strk = Math.max(1, t.strk + 1); } else { if (res.ot) t.o++; else t.l++; t.strk = Math.min(-1, t.strk - 1); } } }
-    for (const [t, st, ga] of [[H, res.st[0], res.y], [A, res.st[1], res.x]]) for (const p of t.roster) { const q = st[p.id]; if (!q) continue; p.st.gp++; for (const k of ['g', 'a', 'h', 'sv', 'sa', 'ga']) p.st[k] += q[k] || 0; if (p.pos === 'G' && ga === 0) p.st.so++; }
+    for (const [t, st, ga] of [[H, res.st[0], res.y], [A, res.st[1], res.x]]) for (const p of t.roster) { const q = st[p.id]; if (!q) continue; const S = po ? (p.ps ||= blank()) : p.st; S.gp++; for (const k of ['g', 'a', 'h', 'sv', 'sa', 'ga']) S[k] += q[k] || 0; if (p.pos === 'G' && ga === 0) S.so++; }
   }
   fromMatch(m, h, a) { // turn a played match into the same shape as a simulated one
     const s = this.s, ut = h === s.user ? 0 : 1; const st = [{}, {}]; for (const [side, i] of [[0, s.user], [1, h === s.user ? a : h]]) { const ids = new Set(s.teams[i].roster.map(p => p.id)); const T = m.teams[side]; for (const p of [...T.lines.flatMap(l => [...l.F, ...l.D]), T.G]) { if (!ids.has(p.id)) continue; const q = m.stats.get(p.id) || {}; st[side === 0 ? ut : 1 - ut][p.id] = { g: q.g || 0, a: q.a || 0, h: q.h || 0, sv: q.sv || 0, sa: q.sa || 0, ga: q.ga || 0, toi: q.toi || 0 }; } }
@@ -112,11 +115,15 @@ export class League {
     else { const b = s.bracket, q = n && n.series; if (q) this.serWin(q, (res.x > res.y ? res.h : res.a) === q.a); for (const z of b.rounds[b.round]) if (z !== q && !z.done) { const home = (z.wa + z.wb) % 2 ? [z.b, z.a] : [z.a, z.b], g = this.simGame(home[0], home[1], true); this.apply(g, true); this.serWin(z, (g.x > g.y ? g.h : g.a) === z.a); } this.weekly(); this.advanceBracket(); }
     return rep;
   }
+  rival() { return this.s.user ^ 1; }
+  wonLast() { const b = this.s.bracket; return !!b && b.rounds[b.round].some(q => q.done && q.win === this.s.user); }
+  outdoor() { const s = this.s; if (s.phase !== 'season') return false; const w = [9, 10].find(w => s.sched[w]?.some(g => g[0] === s.user)); return s.week === w; }
   serWin(q, a) { if (a) q.wa++; else q.wb++; if (q.wa === 2 || q.wb === 2) { q.done = true; q.win = q.wa === 2 ? q.a : q.b; } }
-  recover(p, lite) { const s = this.s; p.con = clamp(p.con + 7 + s.fac.rehab * .55 + this.coachSum('physio') + [5, 0, -5][s.train] + (lite ? 14 : 0), 5, 100); }
+  recover(p, lite) { const s = this.s; p.con = clamp(p.con + 8.4 + s.fac.rehab * .5 + this.coachSum('physio') * .7 + [4, 0, -3][s.train] + (lite ? 14 : 0), 5, 100); }
   weekly() {
     const s = this.s, r = this.rng;
     for (const t of s.teams) for (const p of t.roster) if (p.inj > 0) { p.inj--; if (t.i === s.user && !p.inj) this.news(`${p.name} is healthy again.`); }
+    for (const t of s.teams) if (t.i !== s.user) for (const p of t.roster) p.con = clamp(p.con + (78 - p.con) * .3 + r.gauss() * 4, 40, 100);
     const mot = this.coachSum('motivator') * .6; for (const p of this.me.roster) p.mor = clamp(p.mor + mot + (p.mor < 50 ? .5 : -.2), 0, 100); s.fans = clamp(s.fans + this.coachSum('showman') * .3 + (s.fac.arena - 1) * .12, 0, 100);
     this.refreshFA(); if (s.week % 4 === 0) this.refreshMarket();
     if (s.phase === 'season' && s.week < DEADLINE && r() < .16) this.incoming();
@@ -128,15 +135,17 @@ export class League {
       const q = st[p.id]; let dm = win ? 2.5 : -2.5; if (lead) dm += .6;
       if (q) { const top = d.F.indexOf(p) >= 0 ? d.F.indexOf(p) < 3 : d.D.indexOf(p) >= 0 ? d.D.indexOf(p) < 2 : true; if (p.pos === 'G') { const pct = q.sa ? q.sv / q.sa : .8; dm += (pct - .76) * 14; } else dm += (q.g || 0) * 1.6 + (q.a || 0) * .8;
         const gain = Math.round((16 + (win ? 5 : 0) + (p.pos === 'G' ? (q.sv || 0) * .9 : (q.g || 0) * 7 + (q.a || 0) * 5 + (q.h || 0) * 1.2)) * xpM * (p.tr === 'raw' ? 1.35 : 1) * (p.age < 24 ? 1.15 : p.age > 31 ? .6 : 1)); rep.xp[p.id] = gain; this.addXP(p, gain, rep);
-        const wear = (top ? 13.5 : 10) * (p.tr === 'iron' ? .6 : 1) * (p.pos === 'G' ? 1.25 - p.a[3] * .05 : 1) * (p.age > 31 ? 1.2 : 1); p.con = clamp(p.con - wear, 5, 100); this.recover(p);
+        const wear = (top ? 11.5 : 8.5) * (.25 + .75 * p.con / 100) * (p.tr === 'iron' ? .6 : 1) * (p.pos === 'G' ? 1.25 - p.a[3] * .05 : 1) * (p.age > 31 ? 1.2 : 1); p.con = clamp(p.con - wear, 5, 100); this.recover(p);
         const risk = .010 * (1.9 - p.con / 100) * (1 - (s.fac.rehab - 1) * .06) * (p.tr === 'iron' ? .4 : 1) * [.8, 1, 1.3][s.train]; if (r() < risk) { p.inj = Math.max(1, r.int(1, 5) - Math.floor(s.fac.rehab / 4)); rep.inj.push(p.id); this.news(`${p.name} is out ${p.inj} game${p.inj > 1 ? 's' : ''} (${r.pick(['upper body', 'lower body', 'ankle', 'wrist', 'shoulder', 'ribs'])}).`); }
       } else { this.recover(p, true); if (!p.inj) dm -= 1.5; }
       if (dm < 0 && p.tr === 'hothead') dm *= 2; p.mor = clamp(p.mor + dm, 0, 100); if (p.tr === 'star' && q && q.g) s.fans = clamp(s.fans + .5 * q.g, 0, 100);
     }
+    if (n.opp === this.rival() && !po) { s.fans = clamp(s.fans + (win ? 3 : -2), 0, 100); if (win) for (const p of me.roster) p.mor = clamp(p.mor + 2, 0, 100); }
     s.fans = clamp(s.fans + (win ? 2.2 : -2.0) + clamp((my - op) * .25, -1, 1) + (po ? (win ? 1.5 : 0) : 0), 0, 100); s.trust = clamp(s.trust + (win ? 1.6 : -1.5), 0, 100);
     rep.ched = 1 + (r() < s.fans / 100 ? 1 : 0) + (n.home && r() < s.fac.arena * .09 ? 1 : 0) + (po && win ? 1 : 0); s.ched += rep.ched;
-    if (win) s.totals.w++; else s.totals.l++; s.totals.gf += my; if (s.diff === 'dynamic' && res.played) s.dyn = clamp(s.dyn + (win ? .14 + Math.min(3, my - op) * .04 : -.20 - Math.min(3, op - my) * .03), 0, 3.2);
-    const G = Object.entries(st).map(([id, q]) => [me.roster.find(p => p.id == id), q]).filter(x => x[0]); const hat = G.find(x => x[1].g >= 3); if (hat) rep.notes.push(`${last(hat[0])} hat trick!`);
+    if (win) s.totals.w++; else s.totals.l++; s.totals.gf += my; if (s.diff === 'dynamic' && res.played) s.dyn = clamp(s.dyn + (win ? .16 + Math.min(3, my - op) * .05 : -.24 - Math.min(3, op - my) * .04), 0, 4.2);
+    const G = Object.entries(st).map(([id, q]) => [me.roster.find(p => p.id == id), q]).filter(x => x[0]); const hat = G.find(x => x[1].g >= 3); if (hat) rep.notes.push(`${last(hat[0])} hat trick!`); rep.st = Object.fromEntries(G.map(([p, q]) => [p.id, { g: q.g || 0, a: q.a || 0, h: q.h || 0, sv: q.sv || 0, sa: q.sa || 0 }]));
+    { const all = []; for (const [i, side] of [[res.h, 0], [res.a, 1]]) for (const p of s.teams[i].roster) { const q = res.st[side][p.id]; if (q) { const ga = side ? res.x : res.y, w = side ? res.y > res.x : res.x > res.y; all.push([(p.pos === 'G' ? (q.sv || 0) * .22 - ga * .7 : (q.g || 0) * 3 + (q.a || 0) * 2 + (q.h || 0) * .15) + (w ? .8 : 0), { n: p.name, look: p.look, age: p.age, t: i, l: p.pos === 'G' ? `${q.sv || 0} saves` : `${q.g || 0} G ${q.a || 0} A` }]); } } rep.stars = all.sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]); }
     const opp = this.meta(n.opp); s.log.push({ o: n.opp, w: win, my, op, ot: res.ot, home: n.home }); this.news(`${win ? 'Beat' : 'Lost to'} ${opp.nick} ${Math.max(my, op)}-${Math.min(my, op)}${res.so ? ' in a shootout' : res.ot ? ' in overtime' : ''}.`);
     const g = s.goal; if (!g.done && ((g.id === 'win12' && me.w >= 12) || (g.id === 'dev' && me.w >= 8))) this.goalDone();
     if (!s.inbox && r() < .42) this.dialog(win ? 'win' : 'loss'); return rep;
@@ -163,26 +172,34 @@ export class League {
   hire(slot, id) { const s = this.s, c = s.market.find(x => x.id === id); if (!c || s.ched < this.coachCost(c)) return false; s.ched -= this.coachCost(c); s.market = s.market.filter(x => x !== c); s.coaches[slot] = c; return true; }
 
   // ---------- roster moves ----------
-  sign(id) { const s = this.s, p = s.fa.find(x => x.id === id); if (!p) return 'Gone'; if (this.me.roster.length >= ROSTER) return 'Roster is full'; if (p.sal > this.space() + .001) return 'Not enough cap space'; s.fa = s.fa.filter(x => x !== p); p.st = blank(); this.me.roster.push(p); this.news(`Signed ${p.name}.`); return ''; }
+  sign(id) { const s = this.s, p = s.fa.find(x => x.id === id); if (!p) return 'Gone'; if (this.me.roster.length >= ROSTER) return 'Roster is full'; if (p.sal > this.space() + .001) return 'Not enough cap space'; s.fa = s.fa.filter(x => x !== p); p.st = blank(); p.lock = s.year * 100 + (s.phase === 'season' ? s.week : 0) + 8; this.me.roster.push(p); this.news(`Signed ${p.name}.`); return ''; }
   release(id) { const s = this.s, p = this.me.roster.find(x => x.id === id); if (!p) return; if (this.me.roster.length <= 8) return 'You need at least 8 players'; this.me.roster = this.me.roster.filter(x => x !== p); for (const q of this.me.roster) q.mor = clamp(q.mor - 2, 0, 100); this.news(`Released ${p.name}.`); return ''; }
   extAsk(p) { let v = this.ask(p) * (1.12 - p.mor * .002) * (p.tr === 'loyal' ? .82 : 1) * (1 - this.coachSum('agent') * .02); if (p.pot - ovr(p) > 1) v *= 1.08; return Math.max(.6, Math.round(v * 10) / 10); }
-  extend(p, yrs) { const a = this.extAsk(p); if (p.mor < 30) return 'He will not talk until he is happier'; if (a - p.sal > this.space() + .001) return 'Not enough cap space'; p.sal = a; p.yrs = yrs; p.mor = clamp(p.mor + 8, 0, 100); this.news(`${p.name} re-signed for ${yrs} year${yrs > 1 ? 's' : ''}.`); return ''; }
+  extend(p, yrs) { const a = this.extAsk(p); if (p.mor < 30) return 'He will not talk until he is happier'; if (a - p.sal > this.space() + .001) return 'Not enough cap space'; if (p.extY === this.s.year) return 'He has already signed this year'; p.extY = this.s.year; p.sal = a; p.yrs = yrs + (this.s.phase === 'resign' ? 0 : 1); p.mor = clamp(p.mor + 8, 0, 100); this.news(`${p.name} re-signed for ${yrs} year${yrs > 1 ? 's' : ''}.`); return ''; }
+  canExt(p) { return p.yrs <= 1 && p.extY !== this.s.year; }
+  // private skills camp: a paid level-up, once a year per player
+  camp(p) { const s = this.s, c = this.campCost(p); if (s.ched < c || p.campY === s.year || ovr(p) + .2 >= p.pot) return false; s.ched -= c; p.campY = s.year; p.up = (p.up || 0) + 1; return true; }
+  campCost(p) { return 6 + Math.round(ovr(p)); }
   value(p) { const o = ovr(p); let v = Math.pow(Math.max(0, o - 1.5), 2.1) * (p.age < 25 ? 1 + (p.pot - o) * .13 : p.age > 30 ? Math.max(.35, 1 - (p.age - 30) * .11) : 1); v *= clamp(1.12 - (p.sal - this.ask(p)) * .05, .6, 1.25); return v; }
   pickVal(r) { return [13, 6, 2.5][r]; }
+  locked(p) { return p.lock && p.lock > this.s.year * 100 + this.s.week; }
+  // one answer per player per week, three players a week, remembered in the save
+  ask4(id) { const s = this.s, k = s.year * 100 + s.week; if (!s.asks || s.asks.k !== k) s.asks = { k, o: {} }; if (s.asks.o[id]) return s.asks.o[id].filter(o => !o.get || s.teams[o.t].roster.some(q => q.id === o.get)); if (Object.keys(s.asks.o).length >= 3) return null; return s.asks.o[id] = this.shop(id); }
   shop(id) {     // ask around the league about one of your players
-    const s = this.s, r = this.rng, p = this.me.roster.find(x => x.id === id), v = this.value(p), out = []; if (s.phase === 'season' && s.week >= DEADLINE || s.phase === 'playoffs') return [];
-    for (const t of r.shuffle(s.teams.filter(t => t.i !== s.user)).slice(0, 14)) { if (out.length >= 3) break; const c = t.roster.filter(q => !q.inj && (q.pos === 'G') === (p.pos === 'G')).map(q => [q, this.value(q)]).filter(([q, w]) => w > v * .66 && w < v * 1.12); if (c.length && r() < .75) { const [q, w] = r.pick(c); const o = { t: t.i, get: q.id, give: p.id, pick: -1, ched: 0 }; const gap = v * .97 - w; if (gap > 2) o.pick = gap > 11 ? 0 : gap > 5 ? 1 : 2; else if (gap > .8) o.ched = 2; out.push(o); } else if (p.pos !== 'G' && r() < .5 && v > 2) out.push({ t: t.i, get: 0, give: p.id, pick: v > 15 ? 0 : v > 7 ? 1 : 2, ched: Math.min(8, Math.max(0, Math.round((v - this.pickVal(v > 15 ? 0 : v > 7 ? 1 : 2)) / 3))) }); } return out;
+    const s = this.s, r = this.rng, p = this.me.roster.find(x => x.id === id), v = this.value(p), out = []; if (s.phase === 'season' && s.week >= DEADLINE || s.phase === 'playoffs' || this.locked(p)) return []; const okPick = k => s.picks[k] < 2;
+    for (const t of r.shuffle(s.teams.filter(t => t.i !== s.user)).slice(0, 14)) { if (out.length >= 3) break; const c = t.roster.filter(q => !q.inj && (q.pos === 'G') === (p.pos === 'G')).map(q => [q, this.value(q)]).filter(([q, w]) => w > v * .62 && w < v * .97); if (c.length && r() < .75) { const [q, w] = r.pick(c); const o = { t: t.i, get: q.id, give: p.id, pick: -1, ched: 0 }; const gap = v * .97 - w; const k = gap > 13 ? 0 : gap > 6 ? 1 : gap > 2.5 ? 2 : -1; if (k >= 0 && okPick(k)) o.pick = k; else if (gap > 1.2) o.ched = 1; out.push(o); } else if (p.pos !== 'G' && r() < .5 && v > 3) { const k = v > 15 ? 0 : v > 7 ? 1 : 2; if (okPick(k)) out.push({ t: t.i, get: 0, give: p.id, pick: k, ched: Math.min(3, Math.max(0, Math.round((v - this.pickVal(k)) / 6))) }); } } return out;
   }
-  incoming() { const s = this.s, r = this.rng; if (s.inbox) return; const p = r.pick(this.me.roster.filter(x => !x.inj)); if (!p) return; const o = this.shop(p.id); if (o.length) s.inbox = { k: 'trade', o: o[0] }; }
+  incoming() { const s = this.s, r = this.rng; if (s.inbox) return; const p = r.pick(this.me.roster.filter(x => !x.inj && !this.locked(x))); if (!p) return; const o = this.shop(p.id); if (o.length) s.inbox = { k: 'trade', o: o[0] }; }
   trade(o) {
     const s = this.s, me = this.me, T = s.teams[o.t], p = me.roster.find(x => x.id === o.give), q = o.get ? T.roster.find(x => x.id === o.get) : null; if (!p || (o.get && !q)) return 'That deal fell through'; if (q && q.sal - p.sal > this.space() + .001) return 'Not enough cap space'; if (!q && me.roster.length <= 8) return 'You need at least 8 players';
-    me.roster = me.roster.filter(x => x !== p); if (q) { T.roster = T.roster.filter(x => x !== q); T.roster.push(p); q.mor = 70; me.roster.push(q); } else { let w = null; for (const x of T.roster) if (x.pos === p.pos && (!w || ovr(x) < ovr(w))) w = x; if (w) T.roster = T.roster.filter(x => x !== w); T.roster.push(p); } if (o.pick >= 0) s.picks[o.pick]++; s.ched += o.ched || 0;
+    me.roster = me.roster.filter(x => x !== p); if (q) { T.roster = T.roster.filter(x => x !== q); T.roster.push(p); q.mor = 70; q.lock = s.year * 100 + s.week + 3; me.roster.push(q); } else { let w = null; for (const x of T.roster) if (x.pos === p.pos && (!w || ovr(x) < ovr(w))) w = x; if (w) T.roster = T.roster.filter(x => x !== w); T.roster.push(p); } if (o.pick >= 0) s.picks[o.pick]++; s.ched += o.ched || 0;
     this.news(`Traded ${p.name} to the ${this.meta(o.t).nick}${q ? ' for ' + q.name : ''}${o.pick >= 0 ? (q ? ' and a ' : ' for a ') + ['1st', '2nd', '3rd'][o.pick] + '-round pick' : ''}.`); return '';
   }
 
   // ---------- playoffs ----------
   standings(conf) { return this.s.teams.filter(t => conf == null || TEAMS[t.i].conf === conf).sort((a, b) => this.pts(b) - this.pts(a) || b.w - a.w || (b.gf - b.ga) - (a.gf - a.ga) || a.i - b.i); }
   startPlayoffs() {
+    for (const t of this.s.teams) for (const p of t.roster) p.con = clamp(p.con + 18, 0, 100);
     const s = this.s; s.final = this.standings().map(t => t.i); const R = []; for (const c of [0, 1]) { const q = this.standings(c).slice(0, 8).map(t => t.i); for (const [a, b] of [[0, 7], [3, 4], [1, 6], [2, 5]]) R.push({ a: q[a], b: q[b], wa: 0, wb: 0 }); }
     s.phase = 'playoffs'; s.bracket = { round: 0, rounds: [R] }; const inn = R.some(q => q.a === s.user || q.b === s.user); if (inn) { this.news('You are in the playoffs. Every series is best of three.'); if (s.goal.id === 'po') this.goalDone(); } else this.news('Season over. You missed the playoffs.'); s.madePO = inn;
   }
@@ -195,15 +212,18 @@ export class League {
   leaders(k, pos) { const l = []; for (const t of this.s.teams) for (const p of t.roster) if (!pos || p.pos === pos) l.push([p, t.i, k(p)]); return l.sort((a, b) => b[2] - a[2]); }
   awards() {
     const s = this.s, sc = this.leaders(p => p.st.g + p.st.a), gl = this.leaders(p => p.st.g), gk = this.leaders(p => p.st.sa > 80 ? p.st.sv / p.st.sa : 0, 'G'), d = this.leaders(p => p.st.g + p.st.a + p.st.h * .35, 'D'), rk = this.leaders(p => p.age <= 21 ? p.st.g + p.st.a : -1); const f = (n, x, v) => ({ n, p: x[0].name, id: x[0].id, look: x[0].look, age: x[0].age, t: x[1], v, me: x[1] === s.user });
-    s.aw = [f('MVP', sc[0], `${sc[0][0].st.g} G ${sc[0][0].st.a} A`), f('Top Sniper', gl[0], `${gl[0][2]} goals`), f('Best Goalie', gk[0], `.${Math.round(gk[0][2] * 1000)}`), f('Top Defender', d[0], `${d[0][0].st.g + d[0][0].st.a} pts, ${d[0][0].st.h} hits`), f('Top Rookie', rk[0], `${Math.max(0, rk[0][2])} pts`)]; for (const a of s.aw) if (a.me) { s.ched += 2; const p = this.me.roster.find(x => x.id === a.id); if (p) p.mor = 100; }
-    const me = this.me; s.hist.unshift({ y: s.year, t: s.user, rec: this.rec(me), pts: this.pts(me), place: s.final.indexOf(s.user) + 1, res: s.champ === s.user ? 'CHAMPIONS' : !s.madePO ? 'Missed playoffs' : this.exitRound(), champ: s.champ }); s.trust = clamp(s.trust + (s.goal.done ? 5 : -14), 0, 100);
+    s.aw = [f('MVP', sc[0], `${sc[0][0].st.g} G ${sc[0][0].st.a} A`), f('Top Sniper', gl[0], `${gl[0][2]} goals`), f('Best Goalie', gk[0], `.${Math.round(gk[0][2] * 1000)}`), f('Top Defender', d[0], `${d[0][0].st.g + d[0][0].st.a} pts, ${d[0][0].st.h} hits`), f('Top Rookie', rk[0], `${Math.max(0, rk[0][2])} pts`)]; const pm = this.leaders(p => p.ps ? p.ps.g * 1.2 + p.ps.a : 0).filter(x => x[1] === s.champ)[0]; if (pm) s.aw.unshift(f('Playoff MVP', pm, `${pm[0].ps.g} G ${pm[0].ps.a} A`)); for (const a of s.aw) if (a.me) { s.ched += 2; const p = this.me.roster.find(x => x.id === a.id); if (p) p.mor = 100; }
+    const me = this.me; s.hist.unshift({ y: s.year, t: s.user, rec: this.rec(me), pts: this.pts(me), place: s.final.indexOf(s.user) + 1, res: s.champ === s.user ? 'CHAMPIONS' : !s.madePO ? 'Missed playoffs' : this.exitRound(), champ: s.champ }); s.trust = clamp(s.trust + (s.goal.done ? 5 : -14) + (s.champ === s.user ? 25 : 0), 0, 100); s.fired = s.trust < 15; s.bonus = 0; if (s.trust >= 75) { s.bonus = 6; s.ched += 6; } if (s.fired) s.jobs = [...s.teams].filter(t => t.i !== s.user).sort((a, b) => this.pts(a) - this.pts(b)).slice(0, 3).map(t => t.i);
   }
   exitRound() { const b = this.s.bracket; let r = 0; b.rounds.forEach((R, i) => { if (R.some(q => q.a === this.s.user || q.b === this.s.user)) r = i; }); return 'Lost in ' + ['round 1', 'round 2', 'the semis', 'the final'][r]; }
 
   // ---------- off-season: awards -> changes -> draft -> free agency -> new year ----------
   toOffseason() {
     const s = this.s, r = this.rng, rep = { ret: [], down: [], exp: [] }; s.phase = 'resign';
-    for (const t of s.teams) { const mine = t.i === s.user, keep = []; for (const p of t.roster) { for (const k in p.st) p.car[k] += p.st[k]; p.age++; if (p.age >= 35 && r() < (p.age - 33) * .2) { if (mine) { rep.ret.push(p.name); if (p.car.g + p.car.a > 120 || p.car.sv > 1200) s.hof.push({ n: p.name, pos: p.pos, g: p.car.g, a: p.car.a, sv: p.car.sv, y: s.year }); } continue; } if (p.age > 31) { const n = r() < .35 + (p.age - 32) * .12 ? (r() < .35 ? 2 : 1) : 0; for (let k = 0; k < n; k++) { const i = r() < .5 ? (p.pos === 'G' ? 0 : 0) : r.int(0, 3); if (p.a[i] > 1) p.a[i]--; } if (n && mine) rep.down.push(p.name); p.pot = Math.max(ovr(p), Math.min(p.pot, ovr(p) + .3)); } p.yrs--; keep.push(p); } t.roster = keep; if (!mine) this.cpuOff(t); }
+    for (const t of s.teams) { const mine = t.i === s.user, keep = []; for (const p of t.roster) { for (const k in p.st) p.car[k] += p.st[k] + (p.ps ? p.ps[k] : 0); p.age++; if (p.age >= 35 && r() < (p.age - 33) * .2) { if (mine) { rep.ret.push(p.name); if (p.car.g + p.car.a > 120 || p.car.sv > 1200) s.hof.push({ n: p.name, pos: p.pos, g: p.car.g, a: p.car.a, sv: p.car.sv, y: s.year }); } continue; } if (p.age > 31) { const n = r() < .35 + (p.age - 32) * .12 ? (r() < .35 ? 2 : 1) : 0; for (let k = 0; k < n; k++) { const i = r() < .5 ? (p.pos === 'G' ? 0 : 0) : r.int(0, 3); if (p.a[i] > 1) p.a[i]--; } if (n && mine) rep.down.push(p.name); p.pot = Math.max(ovr(p), Math.min(p.pot, ovr(p) + .3)); } p.yrs--; keep.push(p); } t.roster = keep; if (!mine) this.cpuOff(t); }
+    // coaches' deals run out, and big buildings cost money to run
+    rep.co = []; for (const k in s.coaches) { const c = s.coaches[k]; c.yrs = (c.yrs ?? 2) - 1; if (c.yrs <= 0) { const cost = 2 + c.st * 3; if (c.st > 1 && s.ched >= cost) { s.ched -= cost; c.yrs = 2; rep.co.push(`${c.name} renewed for 2 years (-${cost} cheddar).`); } else { rep.co.push(`Coach ${c.name} left.`); s.coaches[k] = this.newCoach(1); } } }
+    const up = this.upkeep(); if (up > 0) { if (s.ched >= up) { s.ched -= up; rep.co.push(`Building upkeep: -${up} cheddar.`); } else { const k = Object.keys(s.fac).sort((a, b) => s.fac[b] - s.fac[a])[0]; s.fac[k]--; s.ched = 0; rep.co.push(`Could not pay upkeep. The ${{ arena: 'arena', train: 'training room', rehab: 'rehab room' }[k]} lost a level.`); } }
     s.rep = rep; s.exp = this.me.roster.filter(p => p.yrs <= 0).map(p => p.id); for (const p of this.me.roster) p.con = 100; return rep;
   }
   cpuOff(t) {    // keep the league healthy: teams rise and fall but never collapse
@@ -223,7 +243,7 @@ export class League {
   passPick() { const s = this.s; s.myPicks.shift(); this.cpuPicks(); }
   toFA() { this.s.phase = 'fa'; this.s.pool = null; this.s.fa = []; this.refreshFA(); this.refreshFA(); const r = this.rng; for (let i = 0; i < 3; i++) { const p = this.newPlayer(r.pick(['F', 'D', 'G', 'F']), r.range(5.6, 7.6)); p.sal = Math.round(this.ask(p) * r.range(1.2, 1.45) * 10) / 10; this.s.fa.push(p); } this.s.fa.sort((a, b) => ovr(b) - ovr(a));
     this.s.jobs = r.shuffle(this.s.teams.filter(t => t.i !== this.s.user)).slice(0, 2).map(t => t.i); }
-  takeJob(i) { const s = this.s; s.user = i; s.fans = 45; s.trust = 60; s.jobs = []; s.cap = Math.max(52, Math.ceil(this.payroll() / 5) * 5); for (const p of this.me.roster) { p.mor = 70; p.con = 100; } this.news(`You are the new boss of the ${this.meta(i).nick}.`); }
+  takeJob(i) { const s = this.s, old = this.me; s.user = i; s.fired = false; const f = clamp(Math.round(s.teams[i].lvl - 3.6), 1, 4); s.fac = { arena: f, train: f, rehab: f }; s.coaches = { off: this.newCoach(1), def: this.newCoach(2), goal: this.newCoach(1) }; s.ched = Math.min(s.ched, 12); s.picks = [1, 1, 1]; s.asks = null; old.lvl = 5; for (const p of old.roster) { delete p.up; if (p.yrs <= 0) p.yrs = 1; } if (s.phase === 'fa') this.cpuOff(old); s.fans = 45; s.trust = 60; s.jobs = []; s.cap = Math.max(52, Math.ceil(this.payroll() / 5) * 5); for (const p of this.me.roster) { p.mor = 70; p.con = 100; } this.news(`You are the new boss of the ${this.meta(i).nick}.`); }
   newYear() { this.s.year++; this.startSeason(); }
 }
 export const ROUND = ['ROUND 1', 'ROUND 2', 'SEMIFINAL', 'CHEDDAR CUP FINAL'];

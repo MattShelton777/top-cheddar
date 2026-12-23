@@ -19,7 +19,7 @@ export class View {
     this.kits = this.home === 0 ? [k[0], k[1]] : [k[1], k[0]]; this.rink = buildRink(H, A, o.crowd ?? .8);
     this.marks = mk(R.L * 2, R.W * 2); this.mx = this.marks.getContext('2d');
     this.cam = { x: 0, y: 0, shake: 0 }; this.parts = []; this.ban = null; this.buf = []; this.rep = null; this.cheer = 0; this.excite = .35; this.time = 0; this.hold = 0; this.trail = []; this.zam = null; this.fade = 1;
-    this.snap = this.take(); this.prevSnap = this.snap; this.floats = [];
+    this.snap = this.take(); this.prevSnap = this.snap; this.floats = []; this.seq = 0; this.warm = null; this.snow = o.outdoor ? Array.from({ length: 90 }, () => [Math.random(), Math.random(), .5 + Math.random()]) : null;
   }
   resize(W, H, ins) {
     this.W = W; this.H = H; this.ins = ins; this.x.imageSmoothingEnabled = false; const L = this.o.left, r = Math.max(ins.r, 4), l = Math.max(ins.l, 4); const fx = v => L ? W - v : v; const E = L ? l : r; const b = Math.max(0, ins.b - 6);
@@ -27,9 +27,9 @@ export class View {
   }
   take() {
     const m = this.m, f = (s, i) => ({ r: s, x: s.x, y: s.y, f: s.face, st: s.stride, dn: s.down, sw: s.swing, wd: s.winding, wv: s.wind, v: hyp(s.vx, s.vy), chk: s.chk, pk: s.poke, dk: s.dekeT > 0 });
-    return { s: m.sk.map(f), g: m.g.map(g => ({ r: g, x: g.x, y: g.y, f: g.face, sv: g.save, sd: g.saveDir, h: g.hold, dn: g.down })), p: [m.puck.x, m.puck.y, m.puck.z], c: m.car, u: m.ctl, st: m.state, w: m.state === 'goal' ? m.log.at(-1)?.t : -1, t: m.time };
+    return { s: m.sk.map(f), g: m.g.map(g => ({ r: g, x: g.x, y: g.y, f: g.face, sv: g.save, sd: g.saveDir, h: g.hold, dn: g.down, out: g.out })), p: [m.puck.x, m.puck.y, m.puck.z], c: m.car, u: m.ctl, st: m.state, w: m.state === 'goal' ? m.log.at(-1)?.t : -1, t: m.time };
   }
-  record() { this.prevSnap = this.snap; this.snap = this.take(); this.buf.push(this.snap); if (this.buf.length > 300) this.buf.shift(); this.fxStep(); }
+  record() { this.prevSnap = this.snap; this.snap = this.take(); this.buf.push(this.snap); this.seq++; if (this.buf.length > 300) this.buf.shift(); this.fxStep(); }
   banner(t, sub = '', col = '#fff', life = 1.3, big = 2) { this.ban = { t, sub, col, life, max: life, big }; }
   spark(x, y, n, col, v = 60, up = 40, life = .5) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, q = Math.random() * v; this.parts.push({ x, y, z: 2 + Math.random() * 4, vx: Math.cos(a) * q, vy: Math.sin(a) * q * .7, vz: Math.random() * up, l: life * (.5 + Math.random()), col: Array.isArray(col) ? col[Math.random() * col.length | 0] : col }); } if (this.parts.length > 260) this.parts.splice(0, this.parts.length - 260); }
   fxStep() {
@@ -57,10 +57,14 @@ export class View {
       case 'offside': this.banner('OFFSIDE', '', '#ffd23f', 1.1); break; case 'icing': this.banner('ICING', '', '#ffd23f', 1.1); break;
       case 'penalty': this.banner('PENALTY', this.name(e.s.p) + ' - ' + e.why.toUpperCase(), e.s.t === U ? '#ff8d7a' : '#ffd23f', 1.7); break;
       case 'penOver': this.banner('FULL STRENGTH', '', '#fff', .8, 1); break;
-      case 'goal': { const good = U < 0 || e.t === U; audio.play(e.t === this.home || good ? 'goal' : 'against'); this.cheer = e.t === this.home ? 4 : good ? 2 : 0; this.excite = 1; this.cam.shake = 5; const M = this.o.meta[e.t]; this.spark((e.t ? -1 : 1) * R.GL, 0, 70, [M.c1, M.c2, '#fff', '#ffd23f'], 150, 150, 1.4); this.flash = .5; break; }
+      case 'pull': if (e.on) { audio.play('organ'); this.banner(e.t === U ? 'GOALIE PULLED' : 'THEIR NET IS EMPTY!', 'EXTRA ATTACKER', '#ffd23f', 1.4, 1); } break;
+      case 'goal': { this.goalSeq = this.seq; const good = U < 0 || e.t === U; audio.play(e.t === this.home || good ? 'goal' : 'against'); this.cheer = e.t === this.home ? 4 : good ? 2 : 0; this.excite = 1; this.cam.shake = 5; const M = this.o.meta[e.t]; this.spark((e.t ? -1 : 1) * R.GL, 0, 70, [M.c1, M.c2, '#fff', '#ffd23f'], 150, 150, 1.4); this.flash = .5; break; }
     }
   }
-  startReplay() { const b = this.buf.slice(-250); if (b.length < 40) return false; const cut = b.filter(s => s.st === b[0].st || true); this.rep = { b: cut, i: 0 }; return true; }
+  // about two seconds up to the goal, slowing down for the shot, and out just after it goes in
+  startReplay() { const g = this.buf.length - (this.seq - (this.goalSeq || this.seq)), b = this.buf.slice(Math.max(0, g - 118), g + 26); if (b.length < 50) return false; this.rep = { b, i: 0, slow: b.length - 26 - 48 }; return true; }
+  *warmer() { for (const s of [...this.m.teams[0].lines, ...this.m.teams[1].lines].flatMap((l, i) => [...l.F, ...l.D].map(p => [p, i < this.m.teams[0].lines.length ? 0 : 1]))) for (let d = 0; d < 8; d++) { for (const p of ['g', 'a', 'b', 'down', 'cel', 'wind', 'swing']) skaterFrame(this.kits[s[1]], s[0].look || 0, d, p); yield; } for (const t of [0, 1]) for (const p of ['ready', 'hold', 'up', 'dn', 'fly']) { goalieFrame(this.kits[t], this.m.teams[t].G.look || 0, t === 0, p); yield; } }
+  prewarm(ms) { this.warm ||= this.warmer(); const t = performance.now(); while (performance.now() - t < ms) if (this.warm.next().done) return true; return false; }
   update(dt) {
     this.time += dt; this.cheer = Math.max(0, this.cheer - dt); this.excite = lerp(this.excite, .3, dt * .35); this.cam.shake *= Math.exp(-dt * 7); this.flash = Math.max(0, (this.flash || 0) - dt); this.fade = Math.max(0, this.fade - dt * 2);
     const m = this.m; const dz = Math.max(0, Math.abs(m.puck.x) - 130) / 150; audio.crowd(m.state === 'play' ? clamp(this.excite + dz * .35, 0, 1) : this.cheer > 0 ? 1.4 : this.excite * .7);
@@ -88,7 +92,7 @@ export class View {
       if (m.car === u && m.state === 'play') { const t = m.passTarget(u, m.inp); if (t) { this.ellipse(X(t.x), Y(t.y), 9, 5, 'rgba(45,98,196,.8)'); } }
     }
     // everything that stands up, sorted by depth
-    const D = []; S.s.forEach((q, i) => { const o = P.s[i] || q; D.push([L(o.y, q.y), () => this.skater(q, X(L(o.x, q.x)), Y(L(o.y, q.y)), S)]); }); S.g.forEach((q, i) => { const o = P.g[i] || q; D.push([L(o.y, q.y), () => this.goalie(q, X(L(o.x, q.x)), Y(L(o.y, q.y)))]); });
+    const D = []; S.s.forEach((q, i) => { const o = P.s[i] || q; D.push([L(o.y, q.y), () => this.skater(q, X(L(o.x, q.x)), Y(L(o.y, q.y)), S)]); }); S.g.forEach((q, i) => { if (q.out) return; const o = P.g[i] || q; D.push([L(o.y, q.y), () => this.goalie(q, X(L(o.x, q.x)), Y(L(o.y, q.y)))]); });
     for (const s of [1, -1]) { D.push([-R.GM - 1, () => drawNet(x, X(s * R.GL), Y(0), s, true)]); D.push([R.GM + 1, () => drawNet(x, X(s * R.GL), Y(0), s, false)]); }
     if (m.state === 'faceoff' && !rep) D.push([m.fo.y - 6, () => this.ref(X(m.fo.x), Y(m.fo.y - 15), m.t < m.fo.drop)]); if (this.zam) D.push([this.zam.y, () => this.zamboni(X(this.zam.x), Y(this.zam.y), this.zam.d)]);
     const held = m.state === 'faceoff' && m.t < m.fo.drop && !rep;
@@ -97,6 +101,7 @@ export class View {
     for (const p of this.parts) { x.globalAlpha = clamp(p.l * 3, 0, 1); x.fillStyle = p.col; x.fillRect(X(p.x), Y(p.y - p.z), 2, 2); } x.globalAlpha = 1;
     if (mine) this.markers(u, X, Y, d); for (const f of this.floats) text(x, f.t, X(f.x), Y(f.y), f.c, { al: 'c', sh: '#17151c' });
     if (this.flash > 0 && Math.floor(this.time * 14) % 2) { x.fillStyle = 'rgba(255,70,60,.20)'; x.fillRect(0, 0, this.W, this.H); }
+    if (this.snow) { x.fillStyle = 'rgba(40,60,110,.10)'; x.fillRect(0, 0, this.W, this.H); x.fillStyle = '#ffffff'; for (const f of this.snow) { const sx = (((f[0] * 1.3 + Math.sin(this.time * .6 + f[1] * 9) * .02 + this.time * .03 * f[2]) * this.W - this.cam.x * .4 * f[2]) % this.W + this.W) % this.W, sy = ((f[1] + this.time * .11 * f[2]) % 1) * this.H; x.fillRect(sx | 0, sy | 0, f[2] > 1.1 ? 2 : 1, f[2] > 1.1 ? 2 : 1); } }
     if (rep) { x.fillStyle = '#17131c'; x.fillRect(0, 0, this.W, 20); x.fillRect(0, this.H - 20, this.W, 20); if (Math.floor(this.time * 2) % 2) text(x, 'REPLAY', this.W / 2, 7, '#ffd23f', { al: 'c' }); text(x, 'TAP TO SKIP', this.W / 2, this.H - 13, '#9a93a8', { al: 'c' }); return; }
     this.hud(); if (this.fade > 0) { x.fillStyle = `rgba(23,19,28,${this.fade})`; x.fillRect(0, 0, this.W, this.H); }
   }
@@ -139,7 +144,7 @@ export class View {
     if (so) { for (const t of [0, 1]) so.marks[t].slice(-5).forEach((v, i) => { x.fillStyle = v ? '#7ee081' : '#ff5a4f'; x.fillRect((t ? L + w - 54 : L + 4) + i * 10, y + 20, 7, 5); }); }
     else { const p0 = m.pen[0].length, p1 = m.pen[1].length; if (p0 !== p1) { const t = p0 < p1 ? 0 : 1, q = Math.ceil(m.pen[1 - t][0].left); const bx = t ? L + w - 74 : L; x.fillStyle = '#ffd23f'; x.fillRect(bx, y + 18, 74, 11); text(x, `PP 0:${String(q).padStart(2, '0')}`, bx + 37, y + 20, '#17131c', { al: 'c' }); } }
     // who you are skating as
-    const u = m.ctl; if (u && m.user >= 0 && m.state !== 'over' && !this.zam) { const nx = this.o.left ? W - this.ins.r - 34 : this.ins.l + 6, al = this.o.left ? 'r' : 'l'; const n = `${u.p.num} ${this.name(u.p)}`.slice(0, 15); x.fillStyle = 'rgba(23,19,28,.86)'; const nw = n.length * 8 + 6; x.fillRect(al === 'r' ? nx - nw + 3 : nx - 3, 3, nw, 21); text(x, n, nx, 6, '#fff', { al }); const bx = this.o.left ? nx - 62 : nx; x.fillStyle = '#17131c'; x.fillRect(bx - 1, 17, 64, 6); x.fillStyle = '#3b3346'; x.fillRect(bx, 18, 62, 4); x.fillStyle = u.en > .5 ? '#7ee081' : u.en > .22 ? '#ffd23f' : '#ff5a4f'; x.fillRect(bx, 18, Math.round(62 * u.en), 4); }
+    const u = m.ctl; if (u && m.user >= 0 && m.state !== 'over' && !this.zam) { const nx = this.o.left ? W - this.ins.r - 34 : this.ins.l + 6, al = this.o.left ? 'r' : 'l'; const n = `${u.p.num} ${this.name(u.p)}`.slice(0, Math.max(6, Math.floor((W / 2 - 122 - this.ins.l) / 8))); x.fillStyle = 'rgba(23,19,28,.86)'; const nw = n.length * 8 + 6; x.fillRect(al === 'r' ? nx - nw + 3 : nx - 3, 3, nw, 21); text(x, n, nx, 6, '#fff', { al }); const bx = this.o.left ? nx - 62 : nx; x.fillStyle = '#17131c'; x.fillRect(bx - 1, 17, 64, 6); x.fillStyle = '#3b3346'; x.fillRect(bx, 18, 62, 4); x.fillStyle = u.en > .5 ? '#7ee081' : u.en > .22 ? '#ffd23f' : '#ff5a4f'; x.fillRect(bx, 18, Math.round(62 * u.en), 4); }
     if (this.ban && this.ban.big < 2) { const B = this.ban, t = B.t + (B.sub ? '  ' + B.sub : ''), tw = t.length * 8 + 14; x.fillStyle = 'rgba(23,19,28,.86)'; x.fillRect(c - tw / 2 | 0, 27, tw, 14); text(x, t, c, 30, B.col, { al: 'c' }); }
     else if (this.ban) { const B = this.ban, t = B.max - B.life, sl = t < .1 ? (1 - t / .1) * 60 : B.life < .1 ? -(1 - B.life / .1) * 60 : 0, by = 48, h = B.big * 9 + (B.sub ? 12 : 0) + 10; x.fillStyle = 'rgba(23,19,28,.82)'; x.fillRect(0, by - 5, W, h); x.fillStyle = B.col; x.fillRect(0, by - 6, W, 1); x.fillRect(0, by - 5 + h, W, 1); text(x, B.t, c + sl, by, B.col, { al: 'c', sc: B.big, sh: '#17131c' }); if (B.sub) text(x, B.sub, c - sl, by + B.big * 9 + 2, '#e8e4f0', { al: 'c' }); }
     if (m.user >= 0 && this.o.showPad !== false && !this.zam && m.state !== 'over') this.pad();

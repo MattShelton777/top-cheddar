@@ -28,8 +28,10 @@ const SKIN = ['#f2c79b', '#d99b6c', '#a9693f', '#6f4226'];
 // kit: {j jersey, k trim, p pants, h helmet, s socks}
 const FW = 30, FH = 32, OX = 15, OY = 27;
 const cache = new Map();
+// sprites are built on a readable canvas, then copied to a plain one the GPU can keep
+const bake = c => { const d = mk(c.width, c.height); d.getContext('2d').drawImage(c, 0, 0); return d; };
 export function skaterFrame(kit, look, dir, pose) {
-  const key = kit.id + '|' + (look & 3) + '|' + dir + '|' + pose; let c = cache.get(key); if (!c) { c = drawSkater(kit, SKIN[look & 3], dir, pose); cache.set(key, c); } return c;
+  const key = kit.id + '|' + (look & 3) + '|' + dir + '|' + pose; let c = cache.get(key); if (!c) { c = bake(drawSkater(kit, SKIN[look & 3], dir, pose)); cache.set(key, c); } return c;
 }
 export const clearKits = () => cache.clear();
 function outline(c, col) { const w = c.width, h = c.height, x = c.getContext('2d'), a = x.getImageData(0, 0, w, h), s = a.data, o = new Uint8ClampedArray(s); const n = parseInt(col.slice(1), 16);
@@ -80,7 +82,7 @@ export function goalieFrame(kit, look, right, pose) {   // right = facing right
     else { r(-3, -3, 7, 12, W); r(-3, 0, 7, 1, K); r(-3, 4, 7, 1, K); r(-3, 9, 7, 3, B); r(-5, -7, 8, 6, Wd); r(-6, -18, 11, 12, J); r(-6, -10, 11, 2, K); r(2, -10, 4, 11, J); r(1, -1, 7, 6, '#8a4b22'); r(3, 0, 4, 3, '#b06a34'); r(-7, -14, 4, 6, W); }
   }
   const hy = pose === 'ready' || pose === 'hold' ? -29 : pose === 'up' ? -27 : -25; r(-4, hy, 8, 5, kit.h); r(-3, hy - 1, 6, 1, kit.h); r(-2, hy, 2, 1, shade(kit.h, 0.4)); r(-1, hy + 4, 6, 4, '#e9edf2'); r(1, hy + 5, 1, 2, B); r(3, hy + 5, 1, 2, B); r(-1, hy + 7, 6, 1, K); r(-4, hy + 4, 3, 3, kit.h);
-  outline(c, '#17151c'); cache.set(key, c); return c;
+  outline(c, '#17151c'); c = bake(c); cache.set(key, c); return c;
 }
 
 // ---------- logos: a team emblem from a 12x12 pixel icon ----------
