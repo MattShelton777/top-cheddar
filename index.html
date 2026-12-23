@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Top Cheddar Hockey</title>
+<meta name="description" content="A retro pixel hockey game. Play every shift, build a franchise, win the Cheddar Cup.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Top Cheddar">
+<meta name="theme-color" content="#17131c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preload" href="fonts/PressStart2P.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="probe" aria-hidden="true"></div>
+<div id="app">
+  <canvas id="cv" aria-label="Hockey game"></canvas>
+  <main id="ui"><p class="boot">Flooding the ice...</p></main>
+  <div id="modal" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+<div id="turn" hidden><div class="phone"></div><h2>Turn your phone sideways</h2><p>Rotation lock on? Use this and just hold it sideways.</p><button data-act="rot">Play rotated</button></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
