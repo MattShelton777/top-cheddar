@@ -11,7 +11,7 @@ import { makeRng } from './util.js';
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  L: null, game: null, ui: null, rotated: false, set: { diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, autoSw: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
+  L: null, game: null, ui: null, rotated: false, set: { speed: 1, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, autoSw: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
   save() { if (this.L && !store.set('tc.save', JSON.stringify(this.L.s))) this.ui.toast('Could not save. Storage is full or blocked.', 1); },
@@ -22,15 +22,23 @@ const app = {
   importSave(t) { try { const s = JSON.parse(decodeURIComponent(escape(atob(t.trim())))); if (!this.valid(s)) return 'That is not a Top Cheddar save'; this.L = new League(s); store.set('tc.live', ''); this.save(); return ''; } catch { return 'That is not a Top Cheddar save'; } },
 
   // ---------- layout ----------
+  // iPhone Home Screen apps can report a page shorter than the glass, which leaves a black strip. Trust the screen size
+  // there, but only when the safe-area insets show that the page really reaches both ends of the phone.
+  size() {
+    let w = innerWidth, h = innerHeight; if (!this.standalone || !/iPhone|iPod/.test(navigator.userAgent)) return [w, h];
+    const c = getComputedStyle($('#probe')), p = k => parseFloat(c['padding' + k]) || 0, A = Math.min(screen.width, screen.height), B = Math.max(screen.width, screen.height), por = h > w, [sw, sh] = por ? [A, B] : [B, A];
+    const full = por ? p('Top') > 0 : p('Left') > 0 && p('Right') > 0; if (full && sw >= w && sh >= h && sw - w < 130 && sh - h < 130) { w = sw; h = sh; } return [w, h];
+  },
   layout() {
-    const iw = innerWidth, ih = innerHeight, por = ih > iw; if (!por) this.rotated = false; const rot = por && this.rotated; $('#turn').hidden = !por || rot; const W = rot ? ih : iw, H = rot ? iw : ih, a = $('#app'); a.style.width = W + 'px'; a.style.height = H + 'px'; a.style.transform = rot ? `translateX(${iw}px) rotate(90deg)` : '';
+    const [iw, ih] = this.size(), big = iw > innerWidth || ih > innerHeight; this.seen = innerWidth + 'x' + innerHeight; for (const e of [document.documentElement, document.body]) { e.style.position = big ? (e === document.body ? 'absolute' : 'static') : ''; e.style.width = big ? iw + 'px' : ''; e.style.height = big ? ih + 'px' : ''; }
+    const por = ih > iw; if (!por) this.rotated = false; const rot = por && this.rotated; $('#turn').hidden = !por || rot; const W = rot ? ih : iw, H = rot ? iw : ih, a = $('#app'); a.style.width = W + 'px'; a.style.height = H + 'px'; a.style.transform = rot ? `translateX(${iw}px) rotate(90deg)` : '';
     const c = getComputedStyle($('#probe')), p = k => parseFloat(c['padding' + k]) || 0; let t = p('Top'), r = p('Right'), b = p('Bottom'), l = p('Left'); if (rot) [l, t, r, b] = [t, r, b, l]; const R = document.documentElement.style; for (const [k, v] of [['l', l], ['r', r], ['t', t], ['b', b]]) R.setProperty('--' + k, v + 'px');
     const dpr = Math.min(3, devicePixelRatio || 1), sc = Math.max(1, Math.round(H * dpr / 232)), f = sc / dpr; const w = Math.ceil(W / f), h = Math.ceil(H / f); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } cv.style.width = w * f + 'px'; cv.style.height = h * f + 'px';
     input.toGame = (x, y) => rot ? { x: y / f, y: (iw - x) / f } : { x: x / f, y: y / f }; this.dim = [w, h, { l: l / f, r: r / f, t: t / f, b: b / f }]; this.game?.resize(...this.dim); if (por && !rot && this.game?.kind && !this.game.paused) this.pause();
   },
 
   // ---------- matches ----------
-  run(o) { clearKits(); const S = this.set; o.cfg = { autoSw: S.autoSw, periodLen: S.len, rules: { pen: S.pen, offside: S.rules === 'pro', icing: S.rules === 'pro', fight: S.fight }, seed: (Math.random() * 1e9) | 0, ...o.cfg }; const g = new Game({ cv, input, left: S.left, hints: S.hints, replays: S.rep, ...o }); g.kind = o.kind; this.game = g; g.resize(...this.dim); return g; },
+  run(o) { clearKits(); const S = this.set; o.cfg = { autoSw: S.autoSw, periodLen: S.len, rules: { pen: S.pen, offside: S.rules === 'pro', icing: S.rules === 'pro', fight: S.fight }, seed: (Math.random() * 1e9) | 0, ...o.cfg }; const g = new Game({ cv, input, left: S.left, hints: S.hints, replays: S.rep, speed: o.kind ? S.speed : 1, ...o }); g.kind = o.kind; this.game = g; g.resize(...this.dim); return g; },
   attract() { const L = League; const r = makeRng(Date.now() & 0xffff), a = r.int(0, 31), b = (a + r.int(1, 31)) % 32; const mk = i => this.demoTeam(i, 6); input.enabled = false; const g = this.run({ meta: [TEAMS[a], TEAMS[b]], homeIdx: 0, cfg: { teams: [mk(a), mk(b)], user: -1 }, replays: false, onEnd: () => { if (!this.game.kind) this.attract(); } }); g.phase = 'live'; g.m.begin(); g.mute = true; },
   demoTeam(i, lvl) { const L = this.demoL ||= League.create({ team: 0, seed: 77 }); const t = L.s.teams[i]; if (lvl) { t.roster = L.newRoster(lvl); } return L.matchTeam(i); },
   begin(o) { this.ui.show(''); this.ui.close(); this.ui.cur = 'game'; audio.music(null); input.reset(); input.enabled = true; return this.run(o); },
@@ -56,7 +64,7 @@ const app = {
   resume() { if (this.loadSave()) { this.endGame(); this.ui.go('hub'); } else this.ui.toast('That save could not be read', 1); },
   newLeague(t) { this.L = League.create({ team: t, diff: this.set.diff }); store.set('tc.live', ''); this.save(); this.endGame(); this.ui.go('hub'); this.ui.modal(`<h2>Welcome, coach</h2><p>You run the bench and the front office. Win games to earn cheddar, then spend it on coaches, facilities and pep talks.</p><p class="sm">New to the controls? Take two minutes in Learn to play on the main menu.</p><button data-act="close" class="go">Let us play</button>`); },
   pause() { const g = this.game; if (!g?.kind || g.done || g.paused || g.phase === 'final' || g.m.state === 'over') return; if (g.kind === 'league' && g.m.state === 'play') g.o.onSave(g.m); g.paused = true; input.enabled = false; input.reset(); audio.crowd(0); this.ui.pause(); },
-  unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.m.cfg.autoSw = this.set.autoSw; g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
+  unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.o.speed = this.set.speed; g.m.cfg.autoSw = this.set.autoSw; g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
   quitGame() { const g = this.game; if (this.drill) return this.endDrill(); if (g?.kind === 'league') { const L = this.L, n = L.next(), z = L.simGame(n.h, n.a, !!n.series), me = n.home ? 0 : 1; const res = { ...z, x: me ? 5 : 0, y: me ? 0 : 5, ot: false, so: false, played: true }; res.st = [L.box(L.s.teams[n.h], res.x, res.y), L.box(L.s.teams[n.a], res.y, res.x)]; const rep = L.playWeek(res); this.afterWeek(rep); } else this.toTitle(); },
 
   // ---------- tutorial ----------
@@ -72,7 +80,7 @@ globalThis.TC = app;
 async function boot() {
   try { Object.assign(app.set, JSON.parse(store.get('tc.set') || '{}')); } catch { }
   app.ui = new UI(app); await Promise.race([document.fonts.load('8px PS2P'), new Promise(r => setTimeout(r, 4000))]); buildFont(); audio.set({ sfx: app.set.sfx, music: app.set.music }); app.layout(); input.attach(cv); app.toTitle(); audio.music('menu');
-  addEventListener('resize', () => { app.layout(); setTimeout(() => app.layout(), 350); }); addEventListener('orientationchange', () => setTimeout(() => app.layout(), 250));
+  addEventListener('resize', () => { app.layout(); setTimeout(() => app.layout(), 350); }); addEventListener('orientationchange', () => setTimeout(() => app.layout(), 250)); addEventListener('pageshow', () => app.layout()); setInterval(() => { if (app.seen !== innerWidth + 'x' + innerHeight) app.layout(); }, 1000);
   const wake = () => audio.unlock(); for (const e of ['pointerdown', 'touchend', 'keydown']) addEventListener(e, wake, { passive: true }); for (const e of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(e, x => x.preventDefault());
   document.addEventListener('visibilitychange', () => { if (document.hidden) { app.pause(); audio.pause(true); } else audio.pause(false); }); navigator.storage?.persist?.().catch(() => { });
   let last = 0; const loop = t => { requestAnimationFrame(loop); const dt = last ? (t - last) / 1000 : 0; last = t; if (app.stop) return; const g = app.game; if (g) { if (input.pause) { input.pause = false; app.pause(); } if (app.drill && app.drill.i === 0 && g.m.ctl && g.m.ctl.x > 78) app.drillStep(g.m); g.frame(dt); } audio.tick(); }; requestAnimationFrame(loop);

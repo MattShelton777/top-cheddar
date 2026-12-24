@@ -17,21 +17,23 @@ export class Game {
   resize(W, H, ins) { this.v.resize(W, H, ins); this.o.input.layout = this.v.layout; }
   frame(dt) {
     if (this.paused || this.done) return; dt = Math.min(dt, .1); const { m, v } = this, I = this.o.input; const tap = I.tapped; I.tapped = false; this.pt += dt;
+    // the play speed setting slows live action and fights, never replays, whistles or cards
+    const sp = this.phase === 'fight' || (this.phase === 'live' && /play|faceoff|shootout/.test(m.state)) ? this.o.speed || 1 : 1;
     if (this.phase === 'intro' || this.phase === 'break') v.prewarm(4);
     if (this.phase === 'intro' && (this.pt > 2.6 || (tap && this.pt > .5))) { this.phase = 'live'; m.begin(); if (m.practice) m.setPractice(); }
     if (this.phase === 'replay') { const r = v.rep; r.i += dt * 60 * (r.i > r.slow ? .45 : 1.2); if (r.i >= r.b.length - 1 || (tap && this.pt > .35)) { v.rep = null; v.buf = []; this.phase = 'live'; v.fade = .7; m.t = 3.01; } }
     else if (this.phase === 'live') {
-      if (v.hold > 0) v.hold -= dt; else this.acc += dt; let n = 0;
+      if (v.hold > 0) v.hold -= dt; else this.acc += dt * sp; let n = 0;
       while (this.acc >= DT && n++ < 6) { this.acc -= DT; m.step(m.user >= 0 ? I : null); v.record(); for (const e of m.events) { this.event(e); if (this.o.onEvent) this.o.onEvent(e, m); } m.events.length = 0; if (this.next) { this.phase = this.next; this.next = null; this.pt = 0; this.v.ban = null; I.reset(); audio.play('whistle'); } if (this.phase !== 'live') break; } if (n >= 6) this.acc = 0;
       if (m.state === 'goal' && m.t > 1.5 && this.replayFor !== m.log.at(-1) && !m.practice) { this.replayFor = m.log.at(-1); if (this.o.replays !== false && v.startReplay()) { this.phase = 'replay'; this.pt = 0; } }
       if (m.state === 'goal' && tap && m.t > .8 && !m.practice && this.o.replays === false) m.t = 3.01;
       if ((m.state === 'whistle' || m.state === 'faceoff' || m.state === 'periodEnd') && this.savedAt !== m.time) { this.savedAt = m.time; this.o.onSave?.(m); }
       if (m.state === 'periodEnd' && m.t > 1.2) { this.phase = 'break'; this.pt = 0; v.zam = { x: -R.L - 10, y: -R.W + 25, d: 1 }; audio.play('organ'); }
       if (m.state === 'over' && m.t > 1.6) { this.phase = 'final'; this.pt = 0; this.o.onOver?.(m); const u = m.user; audio.play(u >= 0 && m.score[u] < m.score[1 - u] ? 'against' : 'win'); }
-    } else if (this.phase === 'fight') this.fight(dt, I, tap);
+    } else if (this.phase === 'fight') this.fight(dt * sp, I, tap);
     else if (this.phase === 'break' && ((tap && this.pt > .6) || (m.user < 0 && this.pt > 2.5))) { this.phase = 'live'; v.zam = null; v.fade = 1; v.buf = []; m.nextPeriod(); }
     else if (this.phase === 'final' && ((tap && this.pt > 1) || (m.user < 0 && this.pt > 4))) { this.done = true; audio.crowd(0); this.o.onEnd(m); return; }
-    v.update(dt); v.draw(clamp(this.acc / DT, 0, 1), dt); if (this.phase === 'fight') this.drawFight(); else if (this.phase !== 'live' && this.phase !== 'replay') this.card();
+    v.update(dt * sp); v.draw(clamp(this.acc / DT, 0, 1), dt * sp); if (this.phase === 'fight') this.drawFight(); else if (this.phase !== 'live' && this.phase !== 'replay') this.card();
   }
   event(e) {
     this.v.on(e); const m = this.m, U = m.user;
