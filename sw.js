@@ -1,5 +1,5 @@
 // Offline support: keep a full copy of the game. Change V whenever any file changes.
-const V = 'tc-7';
+const V = 'tc-8';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'fonts/PressStart2P.ttf', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', ...['main', 'ui', 'game', 'view', 'match', 'fight', 'league', 'data', 'art', 'audio', 'input', 'util'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('tc-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));

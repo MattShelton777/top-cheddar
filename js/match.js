@@ -59,9 +59,10 @@ export class Match {
     this.mom = 0;                                    // momentum, -1..1, positive favours team 0
     this.fo = { x: 0, y: 0, t: 0, drop: 0, press: null };
     this.so = null; this.ot = false;
-    this.practice = !!cfg.practice;
+    this.practice = !!cfg.practice; this.setOpp(cfg.oppSpd || 1);
     this.setFaceoff(0, 0); this.state = 'intro'; this.t = 0;
   }
+  setOpp(v) { this.oppSpd = v; if (v < 1) this.slowed = true; }   // the opponent speed setting: their skaters only
   ev(type, d = {}) { this.events.push({ type, ...d }); }
   st(p) { let s = this.stats.get(p.id); if (!s) { s = { g: 0, a: 0, s: 0, h: 0, toi: 0, pim: 0, sv: 0, sa: 0, ga: 0, fw: 0 }; this.stats.set(p.id, s); } return s; }
 
@@ -395,7 +396,7 @@ export class Match {
     if (s.slow > 0) max *= 0.5;
     max *= 0.86 + 0.14 * Math.min(1, s.en * 1.8);
     max *= 1 + this.mom * (s.t ? -0.03 : 0.03);
-    if (this.user >= 0 && s.t !== this.user) max *= this.diff.spd;
+    if (this.user >= 0 && s.t !== this.user) max *= this.diff.spd * this.oppSpd;
     const acc = (s.dekeT > 0 ? 120 : 310 + s.p.a[0] * 7) * DT;
     const ex = dx * max - s.vx, ey = dy * max - s.vy, e = hyp(ex, ey);
     const lim = s.chk > 0 ? 0 : m < 0.1 ? acc * 0.42 : acc;      // letting go of the stick lets you glide

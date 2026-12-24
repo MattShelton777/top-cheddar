@@ -11,7 +11,7 @@ import { makeRng } from './util.js';
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  ver: 7,   // keep in step with V in sw.js
+  ver: 8,   // keep in step with V in sw.js
   L: null, fit: {}, game: null, ui: null, rotated: false, set: { speed: 1, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, autoSw: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
@@ -40,7 +40,7 @@ const app = {
   },
 
   // ---------- matches ----------
-  run(o) { clearKits(); const S = this.set; o.cfg = { autoSw: S.autoSw, periodLen: S.len, rules: { pen: S.pen, offside: S.rules === 'pro', icing: S.rules === 'pro', fight: S.fight }, seed: (Math.random() * 1e9) | 0, ...o.cfg }; const g = new Game({ cv, input, left: S.left, hints: S.hints, replays: S.rep, speed: o.kind ? S.speed : 1, ...o }); g.kind = o.kind; this.game = g; g.resize(...this.dim); return g; },
+  run(o) { clearKits(); const S = this.set; o.cfg = { oppSpd: S.speed, autoSw: S.autoSw, periodLen: S.len, rules: { pen: S.pen, offside: S.rules === 'pro', icing: S.rules === 'pro', fight: S.fight }, seed: (Math.random() * 1e9) | 0, ...o.cfg }; const g = new Game({ cv, input, left: S.left, hints: S.hints, replays: S.rep, ...o }); g.kind = o.kind; this.game = g; g.resize(...this.dim); return g; },
   attract() { const L = League; const r = makeRng(Date.now() & 0xffff), a = r.int(0, 31), b = (a + r.int(1, 31)) % 32; const mk = i => this.demoTeam(i, 6); input.enabled = false; const g = this.run({ meta: [TEAMS[a], TEAMS[b]], homeIdx: 0, cfg: { teams: [mk(a), mk(b)], user: -1 }, replays: false, onEnd: () => { if (!this.game.kind) this.attract(); } }); g.phase = 'live'; g.m.begin(); g.mute = true; },
   demoTeam(i, lvl) { const L = this.demoL ||= League.create({ team: 0, seed: 77 }); const t = L.s.teams[i]; if (lvl) { t.roster = L.newRoster(lvl); } return L.matchTeam(i); },
   begin(o) { this.ui.show(''); this.ui.close(); this.ui.cur = 'game'; audio.music(null); input.reset(); input.enabled = true; return this.run(o); },
@@ -51,7 +51,7 @@ const app = {
       onEvent: (e, m) => { if (e.type === 'goal') { down = Math.max(down, m.score[1] - m.score[0]); if (e.t === 0 && e.oneT) once.one++; } },
       onSave: m => { if (L === this.L && !this.over) store.set('tc.live', JSON.stringify({ k: this.liveKey(), m: m.save() })); },
       onEnd: () => { const r = this.over; this.over = null; this.showWeek(r); },
-      onOver: m => { const res = L.fromMatch(m, n.h, n.a); res.played = true; const win = m.score[0] > m.score[1], diffName = s.diff; const rep = L.playWeek(res); this.over = null; for (const [id, q] of m.stats) if (q.g >= 3 && L.me.roster.some(p => p.id === id)) this.ach('hat'); if (win) { this.ach('first'); if (m.score[1] === 0) this.ach('shut'); if (m.so) this.ach('so'); else if (m.period > 3) this.ach('ot'); if (down >= 3) this.ach('back'); if (diffName === 'legend' || (diffName === 'dynamic' && s.dyn >= 3.8)) this.ach('leg'); } if (once.one >= 3) this.ach('one'); if (m.hits[0] >= 15) this.ach('hits'); if (m.score[0] >= 10) this.ach('ten'); if (rep) { rep.fight = m.fight; if (m.fight != null) for (const p of L.me.roster) p.mor = Math.min(100, Math.max(0, p.mor + (m.fight ? 2 : -1))); } this.commit(); this.over = { rep }; } });
+      onOver: m => { const res = L.fromMatch(m, n.h, n.a); res.played = true; res.easy = m.slowed; const win = m.score[0] > m.score[1], diffName = s.diff; const rep = L.playWeek(res); this.over = null; for (const [id, q] of m.stats) if (q.g >= 3 && L.me.roster.some(p => p.id === id)) this.ach('hat'); if (win) { this.ach('first'); if (m.score[1] === 0) this.ach('shut'); if (m.so) this.ach('so'); else if (m.period > 3) this.ach('ot'); if (down >= 3) this.ach('back'); if (!m.slowed && (diffName === 'legend' || (diffName === 'dynamic' && s.dyn >= 3.8))) this.ach('leg'); } if (once.one >= 3) this.ach('one'); if (m.hits[0] >= 15) this.ach('hits'); if (m.score[0] >= 10) this.ach('ten'); if (rep) { rep.fight = m.fight; if (m.fight != null) for (const p of L.me.roster) p.mor = Math.min(100, Math.max(0, p.mor + (m.fight ? 2 : -1))); } this.commit(); this.over = { rep }; } });
     const g = this.game, live = this.live(); if (live) { g.m.restore(live.m); g.phase = 'live'; }
   },
   liveKey() { const s = this.L.s; return [s.year, s.week, s.phase, s.user, s.bracket ? s.bracket.rounds.flat().reduce((a, q) => a + q.wa + q.wb, 0) : 0].join('-'); },
@@ -66,7 +66,7 @@ const app = {
   resume() { if (this.loadSave()) { this.endGame(); this.ui.go('hub'); } else this.ui.toast('That save could not be read', 1); },
   newLeague(t) { this.L = League.create({ team: t, diff: this.set.diff }); store.set('tc.live', ''); this.save(); this.endGame(); this.ui.go('hub'); this.ui.modal(`<h2>Welcome, coach</h2><p>You run the bench and the front office. Win games to earn cheddar, then spend it on coaches, facilities and pep talks.</p><p class="sm">New to the controls? Take two minutes in Learn to play on the main menu.</p><button data-act="close" class="go">Let us play</button>`); },
   pause() { const g = this.game; if (!g?.kind || g.done || g.paused || g.phase === 'final' || g.m.state === 'over') return; if (g.kind === 'league' && g.m.state === 'play') g.o.onSave(g.m); g.paused = true; input.enabled = false; input.reset(); audio.crowd(0); this.ui.pause(); },
-  unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.o.speed = this.set.speed; g.m.cfg.autoSw = this.set.autoSw; g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
+  unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.m.setOpp(this.set.speed); g.m.cfg.autoSw = this.set.autoSw; g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
   quitGame() { const g = this.game; if (this.drill) return this.endDrill(); if (g?.kind === 'league') { const L = this.L, n = L.next(), z = L.simGame(n.h, n.a, !!n.series), me = n.home ? 0 : 1; const res = { ...z, x: me ? 5 : 0, y: me ? 0 : 5, ot: false, so: false, played: true }; res.st = [L.box(L.s.teams[n.h], res.x, res.y), L.box(L.s.teams[n.a], res.y, res.x)]; const rep = L.playWeek(res); this.afterWeek(rep); } else this.toTitle(); },
 
   // ---------- tutorial ----------
