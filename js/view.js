@@ -16,7 +16,7 @@ export class View {
   constructor(cv, m, o) {
     this.cv = cv; this.x = cv.getContext('2d', { alpha: false }); this.m = m; this.o = o;
     this.home = o.homeIdx; const H = o.meta[this.home], A = o.meta[1 - this.home]; const k = makeKits(H, A);
-    this.kits = this.home === 0 ? [k[0], k[1]] : [k[1], k[0]]; this.rink = buildRink(H, A, o.crowd ?? .8);
+    this.kits = this.home === 0 ? [k[0], k[1]] : [k[1], k[0]]; this.rink = buildRink(...(o.rink || [H, A]), o.crowd ?? .8);
     this.marks = mk(R.L * 2, R.W * 2); this.mx = this.marks.getContext('2d');
     this.cam = { x: 0, y: 0, shake: 0 }; this.parts = []; this.ban = null; this.buf = []; this.rep = null; this.cheer = 0; this.excite = .35; this.time = 0; this.hold = 0; this.trail = []; this.zam = null; this.fade = 1;
     this.snap = this.take(); this.prevSnap = this.snap; this.floats = []; this.seq = 0; this.warm = null; this.snow = o.outdoor ? Array.from({ length: 90 }, () => [Math.random(), Math.random(), .5 + Math.random()]) : null;
@@ -92,7 +92,7 @@ export class View {
       if (m.car === u && m.state === 'play') { const t = m.passTarget(u, m.inp); if (t) { this.ellipse(X(t.x), Y(t.y), 9, 5, 'rgba(45,98,196,.8)'); } }
     }
     // everything that stands up, sorted by depth
-    const D = []; S.s.forEach((q, i) => { const o = P.s[i] || q; D.push([L(o.y, q.y), () => this.skater(q, X(L(o.x, q.x)), Y(L(o.y, q.y)), S)]); }); S.g.forEach((q, i) => { if (q.out) return; const o = P.g[i] || q; D.push([L(o.y, q.y), () => this.goalie(q, X(L(o.x, q.x)), Y(L(o.y, q.y)))]); });
+    this.ground?.(X, Y); const D = []; this.extra?.(D, X, Y); S.s.forEach((q, i) => { const o = P.s[i] || q; D.push([L(o.y, q.y), () => this.skater(q, X(L(o.x, q.x)), Y(L(o.y, q.y)), S)]); }); S.g.forEach((q, i) => { if (q.out) return; const o = P.g[i] || q; D.push([L(o.y, q.y), () => this.goalie(q, X(L(o.x, q.x)), Y(L(o.y, q.y)))]); });
     for (const s of [1, -1]) { D.push([-R.GM - 1, () => drawNet(x, X(s * R.GL), Y(0), s, true)]); D.push([R.GM + 1, () => drawNet(x, X(s * R.GL), Y(0), s, false)]); }
     if (m.state === 'faceoff' && !rep) D.push([m.fo.y - 6, () => this.ref(X(m.fo.x), Y(m.fo.y - 15), m.t < m.fo.drop)]); if (this.zam) D.push([this.zam.y, () => this.zamboni(X(this.zam.x), Y(this.zam.y), this.zam.d)]);
     const held = m.state === 'faceoff' && m.t < m.fo.drop && !rep;
@@ -151,13 +151,19 @@ export class View {
     if (m.user >= 0 && this.o.showPad !== false && !this.zam && m.state !== 'over') this.pad();
   }
   pad() {
-    const x = this.x, L = this.layout, m = this.m, I = this.o.input, u = m.ctl; const has = m.car && m.car === u, fly = m.recv && m.recv.s === u && !m.car, gh = m.user >= 0 && m.g[m.user].hold > 0;
+    const x = this.x, m = this.m, u = m.ctl; const has = m.car && m.car === u, fly = m.recv && m.recv.s === u && !m.car, gh = m.user >= 0 && m.g[m.user].hold > 0;
     const def = m.state === 'shootout' && !u; const lab = m.state === 'faceoff' ? { shoot: '', pass: 'DRAW', turbo: '' } : gh ? { shoot: 'COVER', pass: 'PASS', turbo: '' } : has ? { shoot: 'SHOOT', pass: m.state === 'shootout' ? '' : 'PASS', turbo: 'DEKE' } : fly ? { shoot: '1-TIME', pass: '', turbo: '' } : def ? { shoot: '', pass: '', turbo: '' } : { shoot: 'HIT', pass: 'POKE', turbo: 'BURST', swap: 'SWAP' };
-    const col = { shoot: '#d2343f', pass: '#2d62c4', turbo: '#e59a1b', swap: '#1f7a4d' };
-    if (I.used !== 'key') for (const k of ['shoot', 'pass', 'turbo', 'swap']) if (L[k]) { const b = L[k], on = I[k], t = lab[k]; x.globalAlpha = t ? (on ? .95 : .62) : .16; this.disc(b.x, b.y, b.r, '#17131c'); this.disc(b.x, b.y - (on ? 0 : 2), b.r - 2, col[k]); x.globalAlpha = t ? .95 : 0; if (t) text(x, t, b.x + 1, b.y - 5 + (on ? 2 : 0), '#fff', { al: 'c', sp: t.length > 5 ? 7 : 8, sh: '#17131c' }); }
-    x.globalAlpha = 1; const s = I.stick; if (I.used !== 'key') { const bx = s ? s.ox : L.stick.x, by = s ? s.oy : L.stick.y; x.globalAlpha = s ? .5 : .28; this.ringP(bx, by, I.R, '#17131c'); this.ringP(bx, by, I.R - 1, '#ffffff'); x.globalAlpha = s ? .8 : .35; let kx = bx, ky = by; if (s) { const dx = s.x - s.ox, dy = s.y - s.oy, dd = hyp(dx, dy) || 1, q = Math.min(dd, I.R); kx += dx / dd * q; ky += dy / dd * q; } this.disc(kx, ky, 11, '#17131c'); this.disc(kx, ky - 1, 9, '#f4f5f7'); x.globalAlpha = 1; }
-    const p = L.pause; x.fillStyle = '#17131c'; x.fillRect(p.x - 9, p.y - 9, 18, 18); x.fillStyle = '#fff'; x.fillRect(p.x - 5, p.y - 5, 4, 10); x.fillRect(p.x + 1, p.y - 5, 4, 10);
+    this.buttons(lab); this.stickPause();
     if (m.state === 'faceoff' && this.o.hints) text(x, m.t < m.fo.drop ? 'WAIT FOR THE DROP...' : 'PASS!', this.W / 2, this.H - 40, m.t < m.fo.drop ? '#fff' : '#ffd23f', { al: 'c', sh: '#17131c' });
+  }
+  buttons(lab) {
+    const x = this.x, L = this.layout, I = this.o.input, col = { shoot: '#d2343f', pass: '#2d62c4', turbo: '#e59a1b', swap: '#1f7a4d' };
+    if (I.used !== 'key') for (const k of ['shoot', 'pass', 'turbo', 'swap']) if (L[k]) { const b = L[k], on = I[k], t = lab[k]; x.globalAlpha = t ? (on ? .95 : .62) : .16; this.disc(b.x, b.y, b.r, '#17131c'); this.disc(b.x, b.y - (on ? 0 : 2), b.r - 2, col[k]); x.globalAlpha = t ? .95 : 0; if (t) text(x, t, b.x + 1, b.y - 5 + (on ? 2 : 0), '#fff', { al: 'c', sp: t.length > 5 ? 7 : 8, sh: '#17131c' }); }
+    x.globalAlpha = 1;
+  }
+  stickPause() {
+    const x = this.x, L = this.layout, I = this.o.input, s = I.stick; if (I.used !== 'key') { const bx = s ? s.ox : L.stick.x, by = s ? s.oy : L.stick.y; x.globalAlpha = s ? .5 : .28; this.ringP(bx, by, I.R, '#17131c'); this.ringP(bx, by, I.R - 1, '#ffffff'); x.globalAlpha = s ? .8 : .35; let kx = bx, ky = by; if (s) { const dx = s.x - s.ox, dy = s.y - s.oy, dd = hyp(dx, dy) || 1, q = Math.min(dd, I.R); kx += dx / dd * q; ky += dy / dd * q; } this.disc(kx, ky, 11, '#17131c'); this.disc(kx, ky - 1, 9, '#f4f5f7'); x.globalAlpha = 1; }
+    const p = L.pause; x.fillStyle = '#17131c'; x.fillRect(p.x - 9, p.y - 9, 18, 18); x.fillStyle = '#fff'; x.fillRect(p.x - 5, p.y - 5, 4, 10); x.fillRect(p.x + 1, p.y - 5, 4, 10);
   }
   disc(cx, cy, r, col) { const x = this.x; x.fillStyle = col; cx = Math.round(cx); cy = Math.round(cy); for (let j = -r; j <= r; j++) { const w = Math.round(Math.sqrt(r * r - j * j)); x.fillRect(cx - w, cy + j, w * 2 + 1, 1); } }
   ringP(cx, cy, r, col) { const x = this.x; x.fillStyle = col; const n = r * 6; for (let i = 0; i < n; i++) { const a = i / n * 6.2832; x.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 1, 1); } }

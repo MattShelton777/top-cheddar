@@ -5,13 +5,15 @@ import { input } from './input.js';
 import { Game } from './game.js';
 import { League, GAMES, DLEVELS } from './league.js';
 import { UI } from './ui.js';
+import { SkillGame } from './skillview.js';
+import { makeField, rank, better, ORDER } from './skills.js';
 import { TEAMS } from './data.js';
 import { makeRng } from './util.js';
 
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  ver: 10,   // keep in step with V in sw.js
+  ver: 11,   // keep in step with V in sw.js
   L: null, fit: {}, game: null, ui: null, rotated: false, set: { speed: 1, manual: false, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
@@ -67,7 +69,18 @@ const app = {
   newLeague(t) { this.L = League.create({ team: t, diff: this.set.diff }); store.set('tc.live', ''); this.save(); this.endGame(); this.ui.go('hub'); this.ui.modal(`<h2>Welcome, coach</h2><p>You run the bench and the front office. Win games to earn cheddar, then spend it on coaches, facilities and pep talks.</p><p class="sm">New to the controls? Take two minutes in Learn to play on the main menu.</p><button data-act="close" class="go">Let us play</button>`); },
   pause() { const g = this.game; if (!g?.kind || g.done || g.paused || g.phase === 'final' || g.m.state === 'over') return; if (g.kind === 'league' && g.m.state === 'play') g.o.onSave(g.m); g.paused = true; input.enabled = false; input.reset(); audio.crowd(0); this.ui.pause(); },
   unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.m.setOpp(this.set.speed); g.m.manual = this.set.manual; g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
-  quitGame() { const g = this.game; if (this.drill) return this.endDrill(); if (g?.kind === 'league') { const L = this.L, n = L.next(), z = L.simGame(n.h, n.a, !!n.series), me = n.home ? 0 : 1; const res = { ...z, x: me ? 5 : 0, y: me ? 0 : 5, ot: false, so: false, played: true }; res.st = [L.box(L.s.teams[n.h], res.x, res.y), L.box(L.s.teams[n.a], res.y, res.x)]; const rep = L.playWeek(res); this.afterWeek(rep); } else this.toTitle(); },
+  quitGame() { const g = this.game; if (this.drill) return this.endDrill(); if (g?.kind === 'skill') return this.quitSkill(); if (g?.kind === 'league') { const L = this.L, n = L.next(), z = L.simGame(n.h, n.a, !!n.series), me = n.home ? 0 : 1; const res = { ...z, x: me ? 5 : 0, y: me ? 0 : 5, ot: false, so: false, played: true }; res.st = [L.box(L.s.teams[n.h], res.x, res.y), L.box(L.s.teams[n.a], res.y, res.x)]; const rep = L.playWeek(res); this.afterWeek(rep); } else this.toTitle(); },
+
+  // ---------- all-star skills ----------
+  get best() { try { return JSON.parse(store.get('tc.skills')) || {}; } catch { return {}; } },
+  newSkills(night) { const seed = (Math.random() * 1e9) | 0, me = this.L ? this.L.s.user : 21; this.sk = { seed, me, team: this.L ? this.L.meta(me) : TEAMS[me], field: makeField(seed, me), night, mine: {}, ev: 'skate' }; },
+  skill(ev) {
+    const K = this.sk, l = rank(ev, K.field, null).filter(q => q.i >= 0), rival = K.field[l[0].i]; K.ev = ev; K.newBest = false; clearKits(); this.ui.show(''); this.ui.close(); this.ui.cur = 'game'; audio.music(null); input.reset(); input.enabled = true;
+    const place = v => { const p = rank(ev, K.field, v).findIndex(q => q.i < 0) + 1; return (better(ev, v, this.best[ev]) && v && v !== 99 ? 'NEW BEST!  ' : '') + ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][p - 1] + ' PLACE'; };
+    const g = new SkillGame({ cv, input, ev, left: this.set.left, team: K.team, me: { name: 'The You', look: 5, num: 9 }, rival, rivalTeam: TEAMS[rival.t], beat: place, onEnd: v => { K.mine[ev] = v; const b = this.best; if (v && v !== 99 && better(ev, v, b[ev])) { K.newBest = true; b[ev] = v; store.set('tc.skills', JSON.stringify(b)); } this.endGame(); this.attract(); this.ui.go('skillEnd'); } });
+    g.kind = 'skill'; this.game = g; g.resize(...this.dim);
+  },
+  quitSkill() { this.endGame(); this.attract(); this.ui.go('skills'); },
 
   // ---------- tutorial ----------
   startDrill() { const A = TEAMS[21], B = TEAMS[24]; this.drill = { i: 0, n: 0 }; this.begin({ kind: 'drill', meta: [A, B], homeIdx: 0, cfg: { teams: [this.demoTeam(21, 7), this.demoTeam(24, 3)], user: 0, diff: 'rookie', practice: true }, onEvent: (e, m) => this.drillEv(e, m), onEnd() { } }); const g = this.game; g.phase = 'live'; g.m.setPractice(); this.drillUI(); },
