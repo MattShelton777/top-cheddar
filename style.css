@@ -1,11 +1,11 @@
 @font-face{font-family:PS2P;src:url(fonts/PressStart2P.ttf) format('truetype');font-display:block}
 :root{--ink:#17131c;--ched:#ffb52e;--ched2:#f29a12;--cream:#fff4d8;--red:#c8323c;--blue:#2d62c4;--green:#1f7a4d;--mute:#7a5a2a;--l:0px;--r:0px;--t:0px;--b:0px;color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;margin:0}
-html,body{position:fixed;inset:0;overflow:hidden;background:var(--ink);font:11px/1.5 PS2P,ui-monospace,monospace;color:var(--ink);overscroll-behavior:none;touch-action:manipulation}
+html,body{position:fixed;inset:0;overflow:hidden;background:var(--ink);font:11px/1.5 PS2P,ui-monospace,monospace;color:var(--ink);overscroll-behavior:none;touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #probe{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #app{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden}
 #cv{position:absolute;left:0;top:0;image-rendering:pixelated;touch-action:none;background:var(--ink)}
-#ui,#modal{position:absolute;inset:0}#ui:empty{pointer-events:none}
+#ui,#modal{position:absolute;inset:0}#ui{pointer-events:none}#ui>*{pointer-events:auto}#ui>.drill{pointer-events:none}
 .boot{color:var(--ched);position:absolute;inset:0;display:grid;place-items:center}
 button,select,input,textarea{font:inherit;color:inherit;border-radius:0;-webkit-appearance:none;appearance:none}
 button{background:var(--cream);border:2px solid var(--ink);padding:0 10px;min-height:40px;box-shadow:0 3px 0 var(--ink);cursor:pointer;line-height:1.35;touch-action:manipulation}

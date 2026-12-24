@@ -59,7 +59,7 @@ export class Match {
     this.mom = 0;                                    // momentum, -1..1, positive favours team 0
     this.fo = { x: 0, y: 0, t: 0, drop: 0, press: null };
     this.so = null; this.ot = false;
-    this.practice = !!cfg.practice; this.setOpp(cfg.oppSpd || 1);
+    this.practice = !!cfg.practice; this.setOpp(cfg.oppSpd || 1); this.manual = !!cfg.manual;
     this.setFaceoff(0, 0); this.state = 'intro'; this.t = 0;
   }
   setOpp(v) { this.oppSpd = v; if (v < 1) this.slowed = true; }   // the opponent speed setting: their skaters only
@@ -126,7 +126,7 @@ export class Match {
 
   // ---------- main step ----------
   step(inp) {
-    this.prev = this.inp; this.inp = inp ? { x: inp.x, y: inp.y, shoot: !!inp.shoot, pass: !!inp.pass, turbo: !!inp.turbo } : { x: 0, y: 0, shoot: false, pass: false, turbo: false };
+    this.prev = this.inp; this.inp = inp ? { x: inp.x, y: inp.y, shoot: !!inp.shoot, pass: !!inp.pass, turbo: !!inp.turbo, swap: !!inp.swap } : { x: 0, y: 0, shoot: false, pass: false, turbo: false };
     this.t += DT; this.time += DT;
     const hit = k => this.inp[k] && !this.prev[k], rel = k => !this.inp[k] && this.prev[k];
     this.hit = hit; this.rel = rel;
@@ -204,12 +204,19 @@ export class Match {
   timeTo(s, x, y) { return hyp(s.x + s.vx * 0.25 - x, s.y + s.vy * 0.25 - y) / (100 + s.p.a[0] * 4) + s.down; }
   // on defense you are always the skater nearest the puck (or nearest the man a pass is going to)
   autoSwitch(force) {
-    if (this.user < 0) return;
+    if (this.user < 0 || (this.manual && this.ctl && this.sk.includes(this.ctl))) return;
     const mine = this.sk.filter(s => s.t === this.user && s.down < 0.3); if (!mine.length) return;
     const q = this.recv && !this.car ? this.recv.s : this.puck, D = s => hyp(s.x - q.x, s.y - q.y);
     let best = mine[0]; for (const s of mine) if (D(s) < D(best)) best = s;
     // a small margin stops it flickering between two skaters who are equally close
     if (best !== this.ctl && (force || !this.ctl || this.ctl.down > 0 || D(best) + 12 < D(this.ctl))) { this.ctl = best; this.swT = this.swA = this.time; }
+  }
+  // manual switching: the nearest other skater; quick repeat taps carry on to the next nearest
+  swap() {
+    if (this.time - (this.swapT ?? -9) > 1.2) this.swapSeen = [];
+    const q = this.puck, D = s => hyp(s.x - q.x, s.y - q.y), all = this.sk.filter(s => s.t === this.user && s !== this.ctl && s.down < 0.3); if (!all.length) return;
+    this.swapSeen.push(this.ctl); let l = all.filter(s => !this.swapSeen.includes(s)); if (!l.length) { l = all; this.swapSeen = [this.ctl]; }
+    this.ctl = l.reduce((a, s) => D(s) < D(a) ? s : a); this.swT = this.swA = this.swapT = this.time; this.ev('swap', { s: this.ctl });
   }
   defending() {   // they have it, they are passing it, or it is loose and catchable
     if (this.car) return this.car.t !== this.user; if (this.recv) return this.recv.s.t !== this.user; return hyp(this.puck.vx, this.puck.vy) < 210;
@@ -243,6 +250,7 @@ export class Match {
       if (this.rel('turbo') && this.time - (this.tbDown ?? -9) < 0.2) this.deke(c, i);
       c.turbo = i.turbo && this.time - (this.tbDown ?? -9) > 0.12;
     } else {
+      if (this.manual && this.hit('swap') && this.state === 'play' && !inFlight) return this.swap();
       c.turbo = i.turbo;
       if (late) { /* the press was meant for the old situation */ }
       else if (inFlight) { if (this.hit('shoot')) this.recv.oneT = true; if (this.hit('pass')) this.recv.touch = true; }

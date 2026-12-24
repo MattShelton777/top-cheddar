@@ -14,7 +14,7 @@ export class Game {
     this.o = o; this.m = new Match(o.cfg); this.v = new View(o.cv, this.m, { meta: o.meta, homeIdx: o.homeIdx, left: o.left, input: o.input, hints: o.hints, crowd: o.crowd, outdoor: o.outdoor, practice: o.cfg.practice });
     this.acc = 0; this.phase = 'intro'; this.pt = 0; this.paused = false; this.done = false; this.slow = 1; audio.play('charge');
   }
-  resize(W, H, ins) { this.v.resize(W, H, ins); this.o.input.layout = this.v.layout; }
+  resize(W, H, ins) { this.v.resize(W, H, ins); this.o.input.layout = this.v.layout; this.o.input.left = !!this.v.o.left; }
   frame(dt) {
     if (this.paused || this.done) return; dt = Math.min(dt, .1); const { m, v } = this, I = this.o.input; const tap = I.tapped; I.tapped = false; this.pt += dt;
     if (this.phase === 'intro' || this.phase === 'break') v.prewarm(4);
