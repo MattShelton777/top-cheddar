@@ -11,7 +11,8 @@ import { makeRng } from './util.js';
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  L: null, game: null, ui: null, rotated: false, set: { speed: 1, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, autoSw: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
+  ver: 7,   // keep in step with V in sw.js
+  L: null, fit: {}, game: null, ui: null, rotated: false, set: { speed: 1, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, autoSw: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
   save() { if (this.L && !store.set('tc.save', JSON.stringify(this.L.s))) this.ui.toast('Could not save. Storage is full or blocked.', 1); },
@@ -24,11 +25,11 @@ const app = {
   // ---------- layout ----------
   // iPhone Home Screen apps can report a page shorter than the glass, which leaves a black strip. Trust the screen size
   // there, but only when the safe-area insets show that the page really reaches both ends of the phone. Stretching the page
-  // makes the phone report the right size, so the third value says to keep the stretch on even when the sizes already match.
+  // makes the phone report the right size, so once a direction (tall or wide) has needed the stretch it keeps it for good. Undoing it made the strip flash.
   size() {
     let w = innerWidth, h = innerHeight; if (!this.standalone || !/iPhone|iPod/.test(navigator.userAgent)) return [w, h, false];
     const c = getComputedStyle($('#probe')), p = k => parseFloat(c['padding' + k]) || 0, A = Math.min(screen.width, screen.height), B = Math.max(screen.width, screen.height), por = h > w, [sw, sh] = por ? [A, B] : [B, A];
-    const full = por ? p('Top') > 0 : p('Left') > 0 && p('Right') > 0; return full && sw >= w && sh >= h && sw - w < 130 && sh - h < 130 ? [sw, sh, true] : [w, h, false];
+    const full = por ? p('Top') > 0 : p('Left') > 0 && p('Right') > 0; if (full && sw >= w && sh >= h && sw - w < 130 && sh - h < 130) this.fit[por] = true; return this.fit[por] ? [sw, sh, true] : [w, h, false];
   },
   layout() {
     const [iw, ih, big] = this.size(); this.seen = innerWidth + 'x' + innerHeight; for (const e of [document.documentElement, document.body]) { e.style.position = big ? (e === document.body ? 'absolute' : 'static') : ''; e.style.width = big ? iw + 'px' : ''; e.style.height = big ? ih + 'px' : ''; }
@@ -80,11 +81,11 @@ globalThis.TC = app;
 
 async function boot() {
   try { Object.assign(app.set, JSON.parse(store.get('tc.set') || '{}')); } catch { }
-  app.ui = new UI(app); await Promise.race([document.fonts.load('8px PS2P'), new Promise(r => setTimeout(r, 4000))]); buildFont(); audio.set({ sfx: app.set.sfx, music: app.set.music }); app.layout(); input.attach(cv); app.toTitle(); audio.music('menu');
-  addEventListener('resize', () => { app.layout(); setTimeout(() => app.layout(), 350); }); addEventListener('orientationchange', () => setTimeout(() => app.layout(), 250)); addEventListener('pageshow', () => app.layout()); setInterval(() => { if (app.seen !== innerWidth + 'x' + innerHeight) app.layout(); }, 1000);
+  app.ui = new UI(app); await Promise.race([document.fonts.load('8px PS2P'), new Promise(r => setTimeout(r, 4000))]); buildFont(); try { if (sessionStorage.getItem('tc.rot')) { app.rotated = true; sessionStorage.removeItem('tc.rot'); } } catch { } audio.set({ sfx: app.set.sfx, music: app.set.music }); app.layout(); input.attach(cv); app.toTitle(); audio.music('menu');
+  addEventListener('resize', () => { app.layout(); setTimeout(() => app.layout(), 350); }); addEventListener('orientationchange', () => setTimeout(() => app.layout(), 250)); addEventListener('pageshow', () => app.layout()); setInterval(() => { if (app.seen !== innerWidth + 'x' + innerHeight) app.layout(); if (app.stale && !app.game?.kind && $('#modal').hidden && (app.ui.cur === 'title' || app.ui.cur === 'hub')) { app.stale = false; app.save(); if (app.rotated) sessionStorage.setItem('tc.rot', '1'); location.reload(); } }, 1000);
   const wake = () => audio.unlock(); for (const e of ['pointerdown', 'touchend', 'keydown']) addEventListener(e, wake, { passive: true }); for (const e of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(e, x => x.preventDefault());
   document.addEventListener('visibilitychange', () => { if (document.hidden) { app.pause(); audio.pause(true); } else audio.pause(false); }); navigator.storage?.persist?.().catch(() => { });
   let last = 0; const loop = t => { requestAnimationFrame(loop); const dt = last ? (t - last) / 1000 : 0; last = t; if (app.stop) return; const g = app.game; if (g) { if (input.pause) { input.pause = false; app.pause(); } if (app.drill && app.drill.i === 0 && g.m.ctl && g.m.ctl.x > 78) app.drillStep(g.m); g.frame(dt); } audio.tick(); }; requestAnimationFrame(loop);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').then(r => addEventListener('visibilitychange', () => !document.hidden && r.update().catch(() => { }))).catch(() => { }); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && app.ui.cur === 'title') location.reload(); }); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').then(r => addEventListener('visibilitychange', () => !document.hidden && r.update().catch(() => { }))).catch(() => { }); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) app.stale = true; }); }
 }
 boot();
