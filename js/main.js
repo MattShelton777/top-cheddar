@@ -13,7 +13,7 @@ import { makeRng } from './util.js';
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  ver: 11,   // keep in step with V in sw.js
+  ver: 12,   // keep in step with V in sw.js
   L: null, fit: {}, game: null, ui: null, rotated: false, set: { speed: 1, manual: false, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
@@ -68,7 +68,7 @@ const app = {
   resume() { if (this.loadSave()) { this.endGame(); this.ui.go('hub'); } else this.ui.toast('That save could not be read', 1); },
   newLeague(t) { this.L = League.create({ team: t, diff: this.set.diff }); store.set('tc.live', ''); this.save(); this.endGame(); this.ui.go('hub'); this.ui.modal(`<h2>Welcome, coach</h2><p>You run the bench and the front office. Win games to earn cheddar, then spend it on coaches, facilities and pep talks.</p><p class="sm">New to the controls? Take two minutes in Learn to play on the main menu.</p><button data-act="close" class="go">Let us play</button>`); },
   pause() { const g = this.game; if (!g?.kind || g.done || g.paused || g.phase === 'final' || g.m.state === 'over') return; if (g.kind === 'league' && g.m.state === 'play') g.o.onSave(g.m); g.paused = true; input.enabled = false; input.reset(); audio.crowd(0); this.ui.pause(); },
-  unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.m.setOpp(this.set.speed); g.m.manual = this.set.manual; g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
+  unpause() { this.ui.close(); this.ui.show(''); this.ui.cur = 'game'; if (this.drill) this.drillUI(); const g = this.game; if (!g) return; g.o.left = g.v.o.left = this.set.left; g.o.replays = this.set.rep; g.m.setOpp(this.set.speed); g.m.manual = this.set.manual; if (g.kind === 'league') g.m.setDiff(this.L.diffFor()); g.resize(...this.dim); g.paused = false; input.reset(); input.enabled = true; audio.music(null); audio.unlock(); },
   quitGame() { const g = this.game; if (this.drill) return this.endDrill(); if (g?.kind === 'skill') return this.quitSkill(); if (g?.kind === 'league') { const L = this.L, n = L.next(), z = L.simGame(n.h, n.a, !!n.series), me = n.home ? 0 : 1; const res = { ...z, x: me ? 5 : 0, y: me ? 0 : 5, ot: false, so: false, played: true }; res.st = [L.box(L.s.teams[n.h], res.x, res.y), L.box(L.s.teams[n.a], res.y, res.x)]; const rep = L.playWeek(res); this.afterWeek(rep); } else this.toTitle(); },
 
   // ---------- all-star skills ----------

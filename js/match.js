@@ -41,7 +41,7 @@ export class Match {
     this.cfg = cfg;
     this.rng = makeRng(cfg.seed ?? (Math.random() * 1e9) | 0);
     this.user = cfg.user ?? 0;                      // -1 = nobody is playing
-    this.diff = DIFFS[cfg.diff] || EVEN;
+    this.setDiff(cfg.diff);
     this.periodLen = cfg.periodLen || 60;
     this.rules = Object.assign({ pen: true, offside: false, icing: false }, cfg.rules);
     this.teams = cfg.teams;
@@ -62,6 +62,7 @@ export class Match {
     this.practice = !!cfg.practice; this.setOpp(cfg.oppSpd || 1); this.manual = !!cfg.manual;
     this.setFaceoff(0, 0); this.state = 'intro'; this.t = 0;
   }
+  setDiff(d) { this.diff = d && typeof d === 'object' ? d : DIFFS[d] || EVEN; }   // a level name, or Dynamic's blend of two levels
   setOpp(v) { this.oppSpd = v; if (v < 1) this.slowed = true; }   // the opponent speed setting: their skaters only
   ev(type, d = {}) { this.events.push({ type, ...d }); }
   st(p) { let s = this.stats.get(p.id); if (!s) { s = { g: 0, a: 0, s: 0, h: 0, toi: 0, pim: 0, sv: 0, sa: 0, ga: 0, fw: 0 }; this.stats.set(p.id, s); } return s; }

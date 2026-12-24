@@ -61,6 +61,8 @@ export class League {
   }
   rating(t) { const d = this.depth(t), m = p => ovr(p) * (.85 + .15 * p.con / 100); return { off: d.F.reduce((a, p, i) => a + m(p) * (i < 3 ? .2 : .1), 0) + d.D.reduce((a, p) => a + m(p) * .025, 0), def: d.D.reduce((a, p, i) => a + m(p) * (i < 2 ? .15 : .09), 0) + m(d.G) * .42 + d.F.reduce((a, p) => a + m(p) * .0166, 0) }; }
   teamStars(t) { const r = this.rating(t); return { off: clamp(Math.round(r.off) / 2, .5, 5), def: clamp(Math.round(r.def) / 2, .5, 5), all: clamp(Math.round((r.off + r.def) / 2) / 2, .5, 5) }; }
+  // Dynamic picks up from the level you were playing at
+  setDiff(d) { const s = this.s; if (d === 'dynamic' && s.diff !== 'dynamic') s.dyn = Math.max(0, DLEVELS.indexOf(s.diff)); s.diff = d; }
   diffFor() {
     if (this.s.diff !== 'dynamic') return this.s.diff; const L = DLEVELS.map(k => DIFFS[k]), d = clamp(this.s.dyn, 0, 4), i = Math.min(3, Math.floor(d)), f = d - i, o = { name: 'Dynamic' };
     for (const k in L[0]) if (k !== 'name') o[k] = L[i][k] + (L[i + 1][k] - L[i][k]) * f; return o;
