@@ -23,14 +23,15 @@ const app = {
 
   // ---------- layout ----------
   // iPhone Home Screen apps can report a page shorter than the glass, which leaves a black strip. Trust the screen size
-  // there, but only when the safe-area insets show that the page really reaches both ends of the phone.
+  // there, but only when the safe-area insets show that the page really reaches both ends of the phone. Stretching the page
+  // makes the phone report the right size, so the third value says to keep the stretch on even when the sizes already match.
   size() {
-    let w = innerWidth, h = innerHeight; if (!this.standalone || !/iPhone|iPod/.test(navigator.userAgent)) return [w, h];
+    let w = innerWidth, h = innerHeight; if (!this.standalone || !/iPhone|iPod/.test(navigator.userAgent)) return [w, h, false];
     const c = getComputedStyle($('#probe')), p = k => parseFloat(c['padding' + k]) || 0, A = Math.min(screen.width, screen.height), B = Math.max(screen.width, screen.height), por = h > w, [sw, sh] = por ? [A, B] : [B, A];
-    const full = por ? p('Top') > 0 : p('Left') > 0 && p('Right') > 0; if (full && sw >= w && sh >= h && sw - w < 130 && sh - h < 130) { w = sw; h = sh; } return [w, h];
+    const full = por ? p('Top') > 0 : p('Left') > 0 && p('Right') > 0; return full && sw >= w && sh >= h && sw - w < 130 && sh - h < 130 ? [sw, sh, true] : [w, h, false];
   },
   layout() {
-    const [iw, ih] = this.size(), big = iw > innerWidth || ih > innerHeight; this.seen = innerWidth + 'x' + innerHeight; for (const e of [document.documentElement, document.body]) { e.style.position = big ? (e === document.body ? 'absolute' : 'static') : ''; e.style.width = big ? iw + 'px' : ''; e.style.height = big ? ih + 'px' : ''; }
+    const [iw, ih, big] = this.size(); this.seen = innerWidth + 'x' + innerHeight; for (const e of [document.documentElement, document.body]) { e.style.position = big ? (e === document.body ? 'absolute' : 'static') : ''; e.style.width = big ? iw + 'px' : ''; e.style.height = big ? ih + 'px' : ''; }
     const por = ih > iw; if (!por) this.rotated = false; const rot = por && this.rotated; $('#turn').hidden = !por || rot; const W = rot ? ih : iw, H = rot ? iw : ih, a = $('#app'); a.style.width = W + 'px'; a.style.height = H + 'px'; a.style.transform = rot ? `translateX(${iw}px) rotate(90deg)` : '';
     const c = getComputedStyle($('#probe')), p = k => parseFloat(c['padding' + k]) || 0; let t = p('Top'), r = p('Right'), b = p('Bottom'), l = p('Left'); if (rot) [l, t, r, b] = [t, r, b, l]; const R = document.documentElement.style; for (const [k, v] of [['l', l], ['r', r], ['t', t], ['b', b]]) R.setProperty('--' + k, v + 'px');
     const dpr = Math.min(3, devicePixelRatio || 1), sc = Math.max(1, Math.round(H * dpr / 232)), f = sc / dpr; const w = Math.ceil(W / f), h = Math.ceil(H / f); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } cv.style.width = w * f + 'px'; cv.style.height = h * f + 'px';
