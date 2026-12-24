@@ -26,7 +26,7 @@ export class View {
     this.layout = { W, H, shoot: { x: fx(W - E - 31), y: H - b - 34, r: 25 }, pass: { x: fx(W - E - 83), y: H - b - 26, r: 21 }, turbo: { x: fx(W - E - 27), y: H - b - 87, r: 19 }, pause: { x: W - r - 12, y: 14, r: 9 }, stick: { x: fx(l + 52), y: H - b - 52 } };
   }
   take() {
-    const m = this.m, f = (s, i) => ({ r: s, x: s.x, y: s.y, f: s.face, st: s.stride, dn: s.down, sw: s.swing, wd: s.winding, wv: s.wind, v: hyp(s.vx, s.vy), chk: s.chk, pk: s.poke, dk: s.dekeT > 0 });
+    const m = this.m, f = (s, i) => ({ r: s, x: s.x, y: s.y, f: s.face, st: s.stride, dn: s.down, sw: s.swing, wd: s.winding, wv: s.wind, v: hyp(s.vx, s.vy), chk: s.chk, pk: s.poke, jb: s.jab > 0, dk: s.dekeT > 0 });
     return { s: m.sk.map(f), g: m.g.map(g => ({ r: g, x: g.x, y: g.y, f: g.face, sv: g.save, sd: g.saveDir, h: g.hold, dn: g.down, out: g.out })), p: [m.puck.x, m.puck.y, m.puck.z], c: m.car, u: m.ctl, st: m.state, w: m.state === 'goal' ? m.log.at(-1)?.t : -1, t: m.time };
   }
   record() { this.prevSnap = this.snap; this.snap = this.take(); this.buf.push(this.snap); this.seq++; if (this.buf.length > 300) this.buf.shift(); this.fxStep(); }
@@ -49,7 +49,7 @@ export class View {
       case 'save': audio.play('save'); this.excite = Math.min(1, this.excite + .2); if (e.big) this.banner(e.g.t === U ? 'BIG SAVE!' : 'ROBBED!', this.name(e.g.p), e.g.t === U ? '#7ee081' : '#ff8d7a', .8, 1); break;
       case 'glove': audio.play('glove'); break;
       case 'hit': audio.play('hit', e.big ? 1 : .7); this.spark(e.x, e.y, e.big ? 16 : 9, ['#fff', '#ffe08a', '#cfe6f5'], 95, 80, .5); this.cam.shake = e.big ? 5 : 2.5; this.hold = e.big ? .075 : .035; this.excite = Math.min(1, this.excite + .15); if (e.big) this.floats.push({ x: e.x, y: e.y - 26, t: 'BOOM!', l: .8, c: '#ffd23f' }); break;
-      case 'bump': audio.play('boards', .35); break; case 'poke': audio.play('poke'); break; case 'steal': audio.play('poke', .7); break; case 'deke': audio.play('deke'); break; case 'lunge': audio.play('lunge'); break; case 'block': audio.play('save', .6); break;
+      case 'bump': audio.play('boards', .35); break; case 'jab': audio.play('lunge'); break; case 'poke': audio.play('poke'); if (e.jab) { this.spark(m.puck.x, m.puck.y, 6, ['#fff', '#cfe6f5'], 60, 40, .35); this.floats.push({ x: m.puck.x, y: m.puck.y - 22, t: 'POKED!', l: .6, c: '#7ee081' }); } break; case 'steal': audio.play('poke', .7); break; case 'deke': audio.play('deke'); break; case 'lunge': audio.play('lunge'); break; case 'block': audio.play('save', .6); break;
       case 'drop': audio.play('drop'); break;
       case 'whistle': audio.play('whistle'); break; case 'horn': audio.play('horn'); break;
       case 'foWin': if (U >= 0) { const w = e.t === U; if (e.user === -.3) this.banner('TOO EARLY', w ? 'Won it anyway' : 'Faceoff lost', w ? '#7ee081' : '#ff8d7a', .8, 1); else if (e.user > .3) this.banner(w ? 'CLEAN WIN!' : 'TIED UP', '', w ? '#7ee081' : '#ffd23f', .7, 1); else this.banner(w ? 'FACEOFF WON' : 'FACEOFF LOST', '', w ? '#7ee081' : '#ff8d7a', .7, 1); } break;
@@ -118,7 +118,7 @@ export class View {
   line(a, b, c, d, col) { const x = this.x; x.fillStyle = col; const n = Math.max(Math.abs(c - a), Math.abs(d - b), 1); for (let i = 0; i <= n; i++) x.fillRect(Math.round(a + (c - a) * i / n), Math.round(b + (d - b) * i / n), 1, 1); }
   stick(q, X, Y, cel) {
     let a = q.f, up = 0, r = 11; if (cel) { this.line(X + 6, Y - 26, X + 12, Y - 40, '#7a5530'); return; }
-    if (q.wd) { a += 2.3 * Math.min(1, q.wv * 2 + .3); up = 9 * Math.min(1, q.wv * 2 + .3); } else if (q.sw > 0) { a += (q.sw - .15) * 7; } else if (q.pk > 0) r = 15; if (q.dk) a += Math.sin(this.time * 22) * .7; if (q.chk > 0) { a += 1.2; up = 6; }
+    if (q.wd) { a += 2.3 * Math.min(1, q.wv * 2 + .3); up = 9 * Math.min(1, q.wv * 2 + .3); } else if (q.sw > 0) { a += (q.sw - .15) * 7; } else if (q.jb) r = 23; else if (q.pk > 0) r = 15; if (q.dk) a += Math.sin(this.time * 22) * .7; if (q.chk > 0) { a += 1.2; up = 6; }
     const hx = X + Math.cos(q.f) * 4, hy = Y - 12, bx = X + Math.cos(a) * r, by = Y + Math.sin(a) * r * .95 - up; this.line(hx, hy, bx, by, '#6b4522'); this.line(hx, hy - 1, bx, by - 1, '#d9a963'); const s = Math.cos(a) >= 0 ? 1 : -1; const x = this.x; x.fillStyle = '#17151c'; x.fillRect(Math.round(bx) - (s < 0 ? 3 : 0), Math.round(by) - 1, 4, 2);
   }
   goalie(q, X, Y) {
@@ -129,6 +129,7 @@ export class View {
   zamboni(X, Y, d) { const x = this.x, r = (a, b, w, h, c) => { x.fillStyle = c; x.fillRect(X + (d > 0 ? a : -a - w), Y + b, w, h); }; this.shadow(X, Y, 22); r(-22, -18, 44, 16, '#17151c'); r(-21, -17, 42, 13, '#ffb52e'); r(-21, -24, 24, 8, '#f4f5f7'); r(4, -17, 17, 6, '#ffd98a'); r(6, -26, 7, 9, '#c8323c'); r(7, -31, 5, 5, '#e9b98c'); r(6, -33, 7, 2, '#17151c'); r(-16, -5, 8, 7, '#17151c'); r(8, -5, 8, 7, '#17151c'); r(-14, -3, 4, 3, '#888'); r(10, -3, 4, 3, '#888'); r(-27, -5, 7, 6, '#8fa3b5'); }
   markers(u, X, Y, d) {
     const x = this.x, m = this.m, cx = X(u.x), cy = Y(u.y) - 32 + Math.round(Math.sin(this.time * 7)); x.fillStyle = '#17151c'; x.fillRect(cx - 5, cy - 3, 11, 4); x.fillRect(cx - 3, cy + 1, 7, 2); x.fillRect(cx - 1, cy + 3, 3, 2); x.fillStyle = '#ffd23f'; x.fillRect(cx - 4, cy - 2, 9, 2); x.fillRect(cx - 2, cy, 5, 2); x.fillRect(cx, cy + 2, 1, 2);
+    const sw = m.time - (m.swA ?? -9); if (sw >= 0 && sw < .3) this.ellipse(cx, Y(u.y), 24 - sw * 40, 15 - sw * 25, '#ffd23f');   // you were just switched to him
     if (u.winding) { const w = 22; x.fillStyle = '#17151c'; x.fillRect(cx - 12, cy - 11, w + 2, 6); x.fillStyle = u.wind > .85 ? '#ff5a4f' : u.wind > .45 ? '#ffd23f' : '#fff'; x.fillRect(cx - 11, cy - 10, Math.round(w * u.wind), 4); }
     if ((m.car === u && u.winding) || (m.recv && m.recv.s === u && !m.car && Math.abs(u.x * d) > 0 && u.x * d > 90)) { const a = m.userAim(u, m.inp), gx = X(d * R.GL), gy = Y(a.y) - 5; const c = Math.floor(this.time * 10) % 2 ? '#fff' : '#ff5a4f'; for (const [i, j, w, h] of [[-6, -1, 4, 2], [3, -1, 4, 2], [-1, -6, 2, 4], [-1, 3, 2, 4]]) { x.fillStyle = '#17151c'; x.fillRect(gx + i - 1, gy + j - 1, w + 2, h + 2); x.fillStyle = c; x.fillRect(gx + i, gy + j, w, h); } }
     // teammates and the puck when they are off the screen
@@ -151,7 +152,7 @@ export class View {
   }
   pad() {
     const x = this.x, L = this.layout, m = this.m, I = this.o.input, u = m.ctl; const has = m.car && m.car === u, fly = m.recv && m.recv.s === u && !m.car, gh = m.user >= 0 && m.g[m.user].hold > 0;
-    const def = m.state === 'shootout' && !u; const lab = m.state === 'faceoff' ? { shoot: '', pass: 'DRAW', turbo: '' } : gh ? { shoot: 'COVER', pass: 'PASS', turbo: '' } : has ? { shoot: 'SHOOT', pass: m.state === 'shootout' ? '' : 'PASS', turbo: 'DEKE' } : fly ? { shoot: '1-TIME', pass: '', turbo: '' } : def ? { shoot: '', pass: '', turbo: '' } : { shoot: 'HIT', pass: 'SWAP', turbo: 'BURST' };
+    const def = m.state === 'shootout' && !u; const lab = m.state === 'faceoff' ? { shoot: '', pass: 'DRAW', turbo: '' } : gh ? { shoot: 'COVER', pass: 'PASS', turbo: '' } : has ? { shoot: 'SHOOT', pass: m.state === 'shootout' ? '' : 'PASS', turbo: 'DEKE' } : fly ? { shoot: '1-TIME', pass: '', turbo: '' } : def ? { shoot: '', pass: '', turbo: '' } : { shoot: 'HIT', pass: 'POKE', turbo: 'BURST' };
     const col = { shoot: '#d2343f', pass: '#2d62c4', turbo: '#e59a1b' };
     if (I.used !== 'key') for (const k of ['shoot', 'pass', 'turbo']) { const b = L[k], on = I[k], t = lab[k]; x.globalAlpha = t ? (on ? .95 : .62) : .16; this.disc(b.x, b.y, b.r, '#17131c'); this.disc(b.x, b.y - (on ? 0 : 2), b.r - 2, col[k]); x.globalAlpha = t ? .95 : 0; if (t) text(x, t, b.x + 1, b.y - 5 + (on ? 2 : 0), '#fff', { al: 'c', sp: t.length > 5 ? 7 : 8, sh: '#17131c' }); }
     x.globalAlpha = 1; const s = I.stick; if (I.used !== 'key') { const bx = s ? s.ox : L.stick.x, by = s ? s.oy : L.stick.y; x.globalAlpha = s ? .5 : .28; this.ringP(bx, by, I.R, '#17131c'); this.ringP(bx, by, I.R - 1, '#ffffff'); x.globalAlpha = s ? .8 : .35; let kx = bx, ky = by; if (s) { const dx = s.x - s.ox, dy = s.y - s.oy, dd = hyp(dx, dy) || 1, q = Math.min(dd, I.R); kx += dx / dd * q; ky += dy / dd * q; } this.disc(kx, ky, 11, '#17131c'); this.disc(kx, ky - 1, 9, '#f4f5f7'); x.globalAlpha = 1; }

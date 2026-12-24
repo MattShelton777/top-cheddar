@@ -90,7 +90,7 @@ export class Match {
     this.sk = [];
     for (let t = 0; t < 2; t++) for (const slot of this.spots(t)) {
       const p = this.personnel(t, slot);
-      this.sk.push({ t, slot, p, x: 0, y: 0, vx: 0, vy: 0, face: t ? Math.PI : 0, en: this.energy[t][this.line[t]], down: 0, slow: 0, wind: 0, winding: false, swing: 0, chk: 0, chkCd: 0, dekeT: 0, dekeCd: 0, dekeD: 0, think: this.rng() * 0.2, tx: 0, ty: 0, ph: this.rng() * 6.28, stride: 0, turbo: false, poke: 0, seed: this.rng(), hasT: 0 });
+      this.sk.push({ t, slot, p, x: 0, y: 0, vx: 0, vy: 0, face: t ? Math.PI : 0, en: this.energy[t][this.line[t]], down: 0, slow: 0, wind: 0, winding: false, swing: 0, chk: 0, chkCd: 0, dekeT: 0, dekeCd: 0, dekeD: 0, think: this.rng() * 0.2, tx: 0, ty: 0, ph: this.rng() * 6.28, stride: 0, turbo: false, poke: 0, jab: 0, jabCd: 0, seed: this.rng(), hasT: 0 });
     }
   }
   setFaceoff(x, y) {
@@ -170,6 +170,8 @@ export class Match {
   }
 
   stepPlay() {
+    // in the hitting and poking lessons, start over if the target has lost the puck
+    if (this.practice && this.drill === 'hit') { this.drT = this.car && this.car.dummy ? 0 : (this.drT || 0) + DT; if (this.drT > 1.6) { this.drT = 0; return this.setPractice(); } }
     if (!this.practice) {
       this.clock -= DT;
       for (let t = 0; t < 2; t++) for (const q of this.pen[t]) q.left -= DT;
@@ -200,16 +202,17 @@ export class Match {
 
   // ---------- user control ----------
   timeTo(s, x, y) { return hyp(s.x + s.vx * 0.25 - x, s.y + s.vy * 0.25 - y) / (100 + s.p.a[0] * 4) + s.down; }
+  // on defense you are always the skater nearest the puck (or nearest the man a pass is going to)
   autoSwitch(force) {
     if (this.user < 0) return;
-    const mine = this.sk.filter(s => s.t === this.user && s.down < 0.3);
-    if (!mine.length) return;
-    const q = this.interceptPoint();
-    // prefer defenders who are between the puck and our net
-    const d = dirOf(this.user);
-    const cost = s => this.timeTo(s, q[0], q[1]) + ((s.x - q[0]) * d > 8 ? 0.35 : 0) + (s === this.ctl ? -0.35 : 0);
-    let best = mine[0]; for (const s of mine) if (cost(s) < cost(best)) best = s;
-    if (force || (best !== this.ctl && cost(best) + 0.45 < cost(this.ctl || best))) { if (best !== this.ctl) { this.ctl = best; this.swT = this.time; } }
+    const mine = this.sk.filter(s => s.t === this.user && s.down < 0.3); if (!mine.length) return;
+    const q = this.recv && !this.car ? this.recv.s : this.puck, D = s => hyp(s.x - q.x, s.y - q.y);
+    let best = mine[0]; for (const s of mine) if (D(s) < D(best)) best = s;
+    // a small margin stops it flickering between two skaters who are equally close
+    if (best !== this.ctl && (force || !this.ctl || this.ctl.down > 0 || D(best) + 12 < D(this.ctl))) { this.ctl = best; this.swT = this.swA = this.time; }
+  }
+  defending() {   // they have it, they are passing it, or it is loose and catchable
+    if (this.car) return this.car.t !== this.user; if (this.recv) return this.recv.s.t !== this.user; return hyp(this.puck.vx, this.puck.vy) < 210;
   }
   interceptPoint(ahead = 0.35) { const p = this.car || this.puck; return [p.x + p.vx * ahead, p.y + p.vy * ahead]; }
 
@@ -231,6 +234,7 @@ export class Match {
     const late = this.time - (this.flipT ?? -9) < 0.24 && !this.flipOk && !inFlight;
     if (this.car === c) {
       if (c.down > 0) return;
+      if (this.hit('pass') && this.time - (this.jabT ?? -9) < 0.45) return;      // still tapping POKE when the puck came loose
       if (late && (this.hit('shoot') || this.hit('pass'))) return;
       if (this.hit('pass')) { c.winding = false; c.wind = 0; const m = this.passTarget(c, i); if (m) this.doPass(c, m); return; }
       if (this.hit('shoot')) { c.winding = true; c.wind = 0; }
@@ -244,16 +248,33 @@ export class Match {
       else if (inFlight) { if (this.hit('shoot')) this.recv.oneT = true; if (this.hit('pass')) this.recv.touch = true; }
       else {
         if (this.hit('shoot')) this.bodyCheck(c, i);
-        if (this.hit('pass')) this.cycleSwitch();
+        if (this.hit('pass') && this.state === 'play') this.pokeCheck(c);
       }
-      const loose = !this.car && !this.recv;
-      if (((this.car && this.car.t !== U) || loose) && this.cfg.autoSw !== false && this.time - (this.swT ?? -9) > 0.6) { const q = this.car || this.puck; if (hyp(q.x - c.x, q.y - c.y) > 46 || c.down > 0) this.autoSwitch(false); }
+      if (this.defending() && !(c.jab > 0 || c.chk > 0) && (c.down > 0 || this.time - (this.swT ?? -9) > 0.3)) this.autoSwitch(false);
     }
   }
-  cycleSwitch() {
-    const q = this.interceptPoint(0.2);
-    const l = this.sk.filter(s => s.t === this.user && s !== this.ctl && s.down <= 0).sort((a, b) => this.timeTo(a, ...q) - this.timeTo(b, ...q));
-    if (l.length) { this.ctl = l[0]; this.swT = this.time; this.ev('switch'); }
+  // a quick stab at the puck: shorter reach than a hit but no penalty, but a miss costs you a step
+  pokeCheck(s) {
+    if (s.jabCd > 0 || s.down > 0 || s.chk > 0) return; const p = this.puck, d = hyp(p.x - s.x, p.y - s.y) || 1;
+    s.jab = 0.16; s.jabCd = 0.6; s.jabbed = false; this.jabT = this.time;
+    if (d < 45) { s.face = Math.atan2(p.y - s.y, p.x - s.x); s.vx += (p.x - s.x) / d * 30; s.vy += (p.y - s.y) / d * 30; }
+    this.ev('jab', { s });
+  }
+  stepJab(s) {
+    s.jab -= DT; const p = this.puck, c = this.car;
+    if (!s.jabbed && s.down <= 0 && c !== s && hyp(p.x - s.x, p.y - s.y) < 27 && Math.abs(angDiff(Math.atan2(p.y - s.y, p.x - s.x), s.face)) < 1.1) {
+      if (c && c.t !== s.t) {
+        s.jabbed = true; let k = 0.66 + (s.p.a[3] - 5) * 0.03 - (c.p.a[2] - 5) * 0.04;
+        if (c.dekeT > 0) k *= 0.2; if (c.hasT < 0.3) k *= 0.6; if (c.winding) k += 0.15;
+        if ((c.x - s.x) * Math.cos(c.face) + (c.y - s.y) * Math.sin(c.face) > 4) k *= 0.6;      // reaching around him from behind
+        if (c.dummy || this.rng() < k) { this.release(c, 0.45); const a = s.face + this.rng.range(-0.9, 0.9); p.vx = Math.cos(a) * 75; p.vy = Math.sin(a) * 75; this.lastTouch = s.t; this.last = []; c.slow = 0.3; s.jab = 0; this.ev('poke', { s, jab: true }); return; }
+      } else if (!c && !(this.shot && this.shot.live) && p.z < 7 && !(this.g[0].hold > 0 || this.g[1].hold > 0) && !(this.recv && this.recv.s.t === s.t)) {
+        s.jabbed = true;
+        if (this.recv) { if (this.rng() < 0.6) { this.recv = null; p.vx = p.vx * 0.3 + this.rng.range(-40, 40); p.vy = p.vy * 0.3 + this.rng.range(-40, 40); this.lastTouch = s.t; this.last = []; s.jab = 0; this.ev('poke', { s, jab: true }); return; } }
+        else if (!(this.pickCd > 0 && s === this.pickBy)) { s.jab = 0; this.take(s); return; }
+      }
+    }
+    if (s.jab <= 0) s.slow = Math.max(s.slow, 0.3);
   }
   userAim(c, i) {
     const m = hyp(i.x, i.y), gy = this.g[1 - c.t].y;
@@ -382,6 +403,7 @@ export class Match {
 
   // ---------- skater movement ----------
   move(s) {
+    if (s.jab > 0) this.stepJab(s); s.jabCd -= DT;
     s.think -= DT; s.chkCd -= DT; s.dekeCd -= DT; s.slow -= DT; s.swing = Math.max(0, s.swing - DT); s.poke = Math.max(0, s.poke - DT);
     if (s.dekeT > 0) s.dekeT -= DT; if (s.chk > 0) { s.chk -= DT; if (s.chk <= 0) s.slow = Math.max(s.slow, 0.5); }
     if (s === this.car) s.hasT += DT;
@@ -744,7 +766,8 @@ export class Match {
       if (this.car && this.car.t === t) continue; const d = dirOf(t);
       const l = this.sk.filter(s => s.t === t && s.down <= 0).map(s => [s, this.timeTo(s, ...q) + ((s.x - q[0]) * d > 6 ? 0.3 : 0) + (s === this.chPrev?.[t] ? -0.15 : 0)]).sort((a, b) => a[1] - b[1]);
       if (!l.length) continue;
-      if (t === this.user && this.ctl) { const u = l.findIndex(z => z[0] === this.ctl); const near = u >= 0 && l[u][1] < l[0][1] + 0.35; const o = l.filter(z => z[0] !== this.ctl); this.chaser[t] = near ? null : o[0]?.[0]; this.second[t] = near ? o[0]?.[0] : o[1]?.[0]; }
+      if (t === this.user && this.ctl) { const u = l.findIndex(z => z[0] === this.ctl); const beat = this.car && (this.ctl.x - this.car.x) * d > 4, near = u >= 0 && !beat && l[u][1] < l[0][1] + 0.35;   // if he has beaten you, a teammate steps up
+        const o = l.filter(z => z[0] !== this.ctl); this.chaser[t] = near ? null : o[0]?.[0]; this.second[t] = near ? o[0]?.[0] : o[1]?.[0]; }
       else { this.chaser[t] = l[0][0]; this.second[t] = l[1]?.[0]; }
     }
     this.chPrev = this.chaser.slice();
