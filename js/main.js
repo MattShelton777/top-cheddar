@@ -13,7 +13,7 @@ import { makeRng } from './util.js';
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  ver: 12,   // keep in step with V in sw.js
+  ver: 13,   // keep in step with V in sw.js
   L: null, fit: {}, game: null, ui: null, rotated: false, set: { speed: 1, manual: false, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
