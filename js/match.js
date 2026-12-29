@@ -59,7 +59,7 @@ export class Match {
     this.mom = 0;                                    // momentum, -1..1, positive favours team 0
     this.fo = { x: 0, y: 0, t: 0, drop: 0, press: null };
     this.so = null; this.ot = false;
-    this.practice = !!cfg.practice; this.setOpp(cfg.oppSpd || 1); this.manual = !!cfg.manual;
+    this.practice = !!cfg.practice; this.slowT = 0; this.setOpp(cfg.oppSpd || 1); this.manual = !!cfg.manual;
     this.setFaceoff(0, 0); this.state = 'intro'; this.t = 0;
   }
   setDiff(d) { this.diff = d && typeof d === 'object' ? d : DIFFS[d] || EVEN; }   // a level name, or Dynamic's blend of two levels
@@ -128,7 +128,7 @@ export class Match {
   // ---------- main step ----------
   step(inp) {
     this.prev = this.inp; this.inp = inp ? { x: inp.x, y: inp.y, shoot: !!inp.shoot, pass: !!inp.pass, turbo: !!inp.turbo, swap: !!inp.swap } : { x: 0, y: 0, shoot: false, pass: false, turbo: false };
-    this.t += DT; this.time += DT;
+    this.t += DT; this.time += DT; if (this.oppSpd < 1) this.slowT += DT;
     const hit = k => this.inp[k] && !this.prev[k], rel = k => !this.inp[k] && this.prev[k];
     this.hit = hit; this.rel = rel;
     switch (this.state) {
@@ -708,8 +708,8 @@ export class Match {
   }
   clutch() { for (const T of this.teams) { const all = new Set([...T.lines.flatMap(l => [...l.F, ...l.D]), T.G]); for (const p of all) if (p.clutch) p.a = p.a.map(v => Math.min(11, v + .7)); } }
   // enough to carry on after the phone closes the app
-  save() { return { score: this.score, period: this.period, clock: this.clock, time: this.time, shots: this.shots, hits: this.hits, fow: this.fow, pp: this.pp, poss: this.poss, energy: this.energy, mom: this.mom, over: this.state === 'over', so: this.so ? 1 : 0, between: this.state === 'periodEnd' ? 1 : 0, pen: this.pen.map(l => l.map(q => ({ id: q.id, left: q.left, why: q.why }))), stats: [...this.stats], log: this.log.map(e => ({ t: e.t, s: { id: e.s.id, name: e.s.name }, as: e.as.map(p => ({ id: p.id, name: p.name })), per: e.per, clock: e.clock, pp: e.pp, sh: e.sh, en: e.en, oneT: e.oneT })), fight: this.fight }; }
-  restore(o) { for (const k of ['score', 'period', 'clock', 'time', 'shots', 'hits', 'fow', 'pp', 'poss', 'energy', 'mom', 'log', 'fight']) if (o[k] != null) this[k] = o[k]; this.stats = new Map(o.stats); const find = id => { for (const [t, T] of this.teams.entries()) for (const l of T.lines) for (const p of [...l.F, ...l.D]) if (p.id === id) return p; return null; };
+  save() { return { slowT: this.slowT, slowed: this.slowed, score: this.score, period: this.period, clock: this.clock, time: this.time, shots: this.shots, hits: this.hits, fow: this.fow, pp: this.pp, poss: this.poss, energy: this.energy, mom: this.mom, over: this.state === 'over', so: this.so ? 1 : 0, between: this.state === 'periodEnd' ? 1 : 0, pen: this.pen.map(l => l.map(q => ({ id: q.id, left: q.left, why: q.why }))), stats: [...this.stats], log: this.log.map(e => ({ t: e.t, s: { id: e.s.id, name: e.s.name }, as: e.as.map(p => ({ id: p.id, name: p.name })), per: e.per, clock: e.clock, pp: e.pp, sh: e.sh, en: e.en, oneT: e.oneT })), fight: this.fight }; }
+  restore(o) { for (const k of ['score', 'period', 'clock', 'time', 'shots', 'hits', 'fow', 'pp', 'poss', 'energy', 'mom', 'log', 'fight', 'slowT', 'slowed']) if (o[k] != null) this[k] = o[k]; this.stats = new Map(o.stats); const find = id => { for (const [t, T] of this.teams.entries()) for (const l of T.lines) for (const p of [...l.F, ...l.D]) if (p.id === id) return p; return null; };
     this.pen = o.pen.map(l => l.map(q => ({ ...q, p: find(q.id) })).filter(q => q.p)); if (this.period >= 3) this.clutch(); this.ot = this.period > 3 && !this.cfg.playoff; if (o.so) { this.period = Math.max(4, this.period); return this.startShootout(); } if (o.between) { this.clock = 0; this.endPeriod(); return; } this.setFaceoff(0, 0); }
   finish() { this.state = 'over'; this.t = 0; this.car = null; this.ev('over'); }
 

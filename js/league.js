@@ -15,7 +15,7 @@ export const need = p => 90 + p.lv * 14;
 const blank = () => ({ gp: 0, g: 0, a: 0, h: 0, sv: 0, sa: 0, ga: 0, so: 0 });
 
 export class League {
-  constructor(s) { this.s = s; this.rng = makeRng((s.seed = (s.seed * 1103515245 + 12345) >>> 0) || 1); }
+  constructor(s) { this.s = s; this.rng = makeRng((s.seed = (s.seed * 1103515245 + 12345) >>> 0) || 1); if (s.dynOn === undefined) this.mendDyn(); }
   static create({ team, diff = 'dynamic', seed = Date.now() }) {
     const L = new League({ v: 1, seed: seed >>> 0 || 1, nid: 1, year: 1, week: 0, phase: 'season', user: team, diff, dyn: 0.9, sys: 0, asks: null, teams: [], fans: 45, ched: 12, trust: 60, cap: 52, fac: { arena: 1, train: 1, rehab: 1 }, coaches: {}, market: [], fa: [], picks: [1, 1, 1], train: 1, news: [], hist: [], ach: {}, cups: 0, totals: { w: 0, l: 0, gf: 0 }, custom: {}, inbox: null, offers: null, hof: [] });
     const r = L.rng, s = L.s;
@@ -62,13 +62,19 @@ export class League {
   rating(t) { const d = this.depth(t), m = p => ovr(p) * (.85 + .15 * p.con / 100); return { off: d.F.reduce((a, p, i) => a + m(p) * (i < 3 ? .2 : .1), 0) + d.D.reduce((a, p) => a + m(p) * .025, 0), def: d.D.reduce((a, p, i) => a + m(p) * (i < 2 ? .15 : .09), 0) + m(d.G) * .42 + d.F.reduce((a, p) => a + m(p) * .0166, 0) }; }
   teamStars(t) { const r = this.rating(t); return { off: clamp(Math.round(r.off) / 2, .5, 5), def: clamp(Math.round(r.def) / 2, .5, 5), all: clamp(Math.round((r.off + r.def) / 2) / 2, .5, 5) }; }
   // How far one result moves Dynamic, in levels. Lopsided scores move it more, and so does a third straight win or loss.
+  // A win counts only for the share of the game played against full-speed opponents (easy: 0 none slowed, 1 all of it).
   // g is a line of the season log, run is how many games in a row went the same way, this one included
-  dynStep(g, run) { const m = Math.min(5, Math.abs(g.my - g.op)); if (g.w && g.easy) return 0; return (g.w ? .12 + m * .08 : g.ot ? -.16 : -.18 - m * .07) * (run >= 3 ? 1.4 : 1); }
+  dynStep(g, run) { const m = Math.min(5, Math.abs(g.my - g.op)); return (g.w ? (.12 + m * .08) * (1 - (+g.easy || 0)) : g.ot ? -.16 : -.18 - m * .07) * (run >= 3 ? 1.4 : 1); }
   runTo(l, i) { let n = 1; while (i - n >= 0 && l[i - n].w === l[i].w) n++; return n; }
-  // Dynamic picks up from the level you were playing at, moved by your last five games there (older saves did not note the level)
-  setDiff(d) {
-    const s = this.s; if (d === 'dynamic' && s.diff !== 'dynamic') { const l = s.log.filter(g => g.d === undefined || g.d === s.diff), b = Math.max(0, DLEVELS.indexOf(s.diff)); let f = 0; for (let i = Math.max(0, l.length - 5); i < l.length; i++) f += this.dynStep(l[i], this.runTo(l, i)); s.dyn = clamp(b + clamp(f, -1, 1.5), 0, 4); }
-    s.diff = d;
+  // Where Dynamic starts after games at a fixed level: that level, moved by the last five games there (older saves did not note the level)
+  dynFrom(diff, log) { const l = log.filter(g => g.d === undefined || g.d === diff); let f = 0; for (let i = Math.max(0, l.length - 5); i < l.length; i++) f += this.dynStep(l[i], this.runTo(l, i)); return clamp(Math.max(0, DLEVELS.indexOf(diff)) + clamp(f, -1, 1.5), 0, 4); }
+  // dynOn: Dynamic was the last level actually played, so trying another setting and coming back keeps what it earned
+  setDiff(d) { const s = this.s; if (d === 'dynamic' && s.diff !== 'dynamic' && !s.dynOn) s.dyn = this.dynFrom(s.diff, s.log); s.diff = d; }
+  // Up to version 13, tapping another level and back threw away every Dynamic result. Spot that in an old save and replay the games.
+  mendDyn() {
+    const s = this.s, l = s.log || [], i0 = l.findIndex(g => g.d === 'dynamic'); s.dynOn = s.diff === 'dynamic'; if (!s.dynOn || i0 < 0 || l.some(g => DLEVELS.includes(g.d))) return;
+    const run = (d, k) => { for (let i = k; i < l.length; i++) if (l[i].d === 'dynamic') d = clamp(d + this.dynStep(l[i], this.runTo(l, i)), 0, 4); return d; };
+    for (let k = i0; k <= l.length; k++) for (const b of DLEVELS) if (Math.abs(run(this.dynFrom(b, l.slice(0, k)), k) - s.dyn) < 1e-9) { if (k > i0) s.dyn = run(this.dynFrom(b, l.slice(0, i0)), i0); return; }
   }
   dynName(d = this.s.dyn) { d = clamp(d, 0, 4); const i = Math.floor(d); return DIFFS[DLEVELS[i]].name + (d - i >= .5 ? '+' : ''); }
   diffFor() {
@@ -156,7 +162,7 @@ export class League {
     if (win) s.totals.w++; else s.totals.l++; s.totals.gf += my;
     const G = Object.entries(st).map(([id, q]) => [me.roster.find(p => p.id == id), q]).filter(x => x[0]); const hat = G.find(x => x[1].g >= 3); if (hat) rep.notes.push(`${last(hat[0])} hat trick!`); rep.st = Object.fromEntries(G.map(([p, q]) => [p.id, { g: q.g || 0, a: q.a || 0, h: q.h || 0, sv: q.sv || 0, sa: q.sa || 0 }]));
     { const all = []; for (const [i, side] of [[res.h, 0], [res.a, 1]]) for (const p of s.teams[i].roster) { const q = res.st[side][p.id]; if (q) { const ga = side ? res.x : res.y, w = side ? res.y > res.x : res.x > res.y; all.push([(p.pos === 'G' ? (q.sv || 0) * .22 - ga * .7 : (q.g || 0) * 3 + (q.a || 0) * 2 + (q.h || 0) * .15) + (w ? .8 : 0), { n: p.name, look: p.look, age: p.age, t: i, l: p.pos === 'G' ? `${q.sv || 0} saves` : `${q.g || 0} G ${q.a || 0} A` }]); } } rep.stars = all.sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]); }
-    const opp = this.meta(n.opp); s.log.push({ o: n.opp, w: win, my, op, ot: res.ot, home: n.home, d: res.played ? s.diff : 'sim', easy: !!res.easy }); if (s.diff === 'dynamic' && res.played) { const was = s.dyn; s.dyn = clamp(was + this.dynStep(s.log.at(-1), this.runTo(s.log, s.log.length - 1)), 0, 4); rep.dyn = [was, s.dyn]; } this.news(`${win ? 'Beat' : 'Lost to'} ${opp.nick} ${Math.max(my, op)}-${Math.min(my, op)}${res.so ? ' in a shootout' : res.ot ? ' in overtime' : ''}.`);
+    const opp = this.meta(n.opp); s.log.push({ o: n.opp, w: win, my, op, ot: res.ot, home: n.home, d: res.played ? s.diff : 'sim', easy: +res.easy || 0 }); if (res.played) s.dynOn = s.diff === 'dynamic'; if (s.diff === 'dynamic' && res.played) { const was = s.dyn; s.dyn = clamp(was + this.dynStep(s.log.at(-1), this.runTo(s.log, s.log.length - 1)), 0, 4); rep.dyn = [was, s.dyn]; } this.news(`${win ? 'Beat' : 'Lost to'} ${opp.nick} ${Math.max(my, op)}-${Math.min(my, op)}${res.so ? ' in a shootout' : res.ot ? ' in overtime' : ''}.`);
     const g = s.goal; if (!g.done && ((g.id === 'win12' && me.w >= 12) || (g.id === 'dev' && me.w >= 8))) this.goalDone();
     if (!s.inbox && r() < .42) this.dialog(win ? 'win' : 'loss'); return rep;
   }

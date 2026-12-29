@@ -13,7 +13,7 @@ import { makeRng } from './util.js';
 const cv = document.getElementById('cv'), $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const app = {
-  ver: 13,   // keep in step with V in sw.js
+  ver: 14,   // keep in step with V in sw.js
   L: null, fit: {}, game: null, ui: null, rotated: false, set: { speed: 1, manual: false, diff: 'dynamic', len: 60, rules: 'arcade', pen: true, fight: true, rep: true, qdiff: 'semi', sfx: true, music: true, left: false, hints: true },
   ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), standalone: matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches || navigator.standalone === true,
   get hasSave() { return !!(this.L || store.get('tc.save')); },
@@ -53,7 +53,7 @@ const app = {
       onEvent: (e, m) => { if (e.type === 'goal') { down = Math.max(down, m.score[1] - m.score[0]); if (e.t === 0 && e.oneT) once.one++; } },
       onSave: m => { if (L === this.L && !this.over) store.set('tc.live', JSON.stringify({ k: this.liveKey(), m: m.save() })); },
       onEnd: () => { const r = this.over; this.over = null; this.showWeek(r); },
-      onOver: m => { const res = L.fromMatch(m, n.h, n.a); res.played = true; res.easy = m.slowed; const win = m.score[0] > m.score[1], diffName = s.diff; const rep = L.playWeek(res); this.over = null; for (const [id, q] of m.stats) if (q.g >= 3 && L.me.roster.some(p => p.id === id)) this.ach('hat'); if (win) { this.ach('first'); if (m.score[1] === 0) this.ach('shut'); if (m.so) this.ach('so'); else if (m.period > 3) this.ach('ot'); if (down >= 3) this.ach('back'); if (!m.slowed && (diffName === 'legend' || (diffName === 'dynamic' && s.dyn >= 3.8))) this.ach('leg'); } if (once.one >= 3) this.ach('one'); if (m.hits[0] >= 15) this.ach('hits'); if (m.score[0] >= 10) this.ach('ten'); if (rep) { rep.fight = m.fight; if (m.fight != null) for (const p of L.me.roster) p.mor = Math.min(100, Math.max(0, p.mor + (m.fight ? 2 : -1))); } this.commit(); this.over = { rep }; } });
+      onOver: m => { const res = L.fromMatch(m, n.h, n.a); res.played = true; res.easy = m.time ? Math.round(m.slowT / m.time * 100) / 100 : 0; const win = m.score[0] > m.score[1], diffName = s.diff; const rep = L.playWeek(res); this.over = null; for (const [id, q] of m.stats) if (q.g >= 3 && L.me.roster.some(p => p.id === id)) this.ach('hat'); if (win) { this.ach('first'); if (m.score[1] === 0) this.ach('shut'); if (m.so) this.ach('so'); else if (m.period > 3) this.ach('ot'); if (down >= 3) this.ach('back'); if (!m.slowed && (diffName === 'legend' || (diffName === 'dynamic' && s.dyn >= 3.8))) this.ach('leg'); } if (once.one >= 3) this.ach('one'); if (m.hits[0] >= 15) this.ach('hits'); if (m.score[0] >= 10) this.ach('ten'); if (rep) { rep.fight = m.fight; if (m.fight != null) for (const p of L.me.roster) p.mor = Math.min(100, Math.max(0, p.mor + (m.fight ? 2 : -1))); } this.commit(); this.over = { rep }; } });
     const g = this.game, live = this.live(); if (live) { g.m.restore(live.m); g.phase = 'live'; }
   },
   liveKey() { const s = this.L.s; return [s.year, s.week, s.phase, s.user, s.bracket ? s.bracket.rounds.flat().reduce((a, q) => a + q.wa + q.wb, 0) : 0].join('-'); },
